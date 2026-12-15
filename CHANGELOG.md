@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed: `phone.request()` (and `options`, `message`) and `call.request()` paired a response with the oldest waiting request of the same method. Two requests in flight could swap answers, and a response that came after its request timed out answered the next one. Each response now carries `request_id` (`Phone.Response`, `Call.Transaction`) and goes to its own request; a late one is dropped.
+- `release.yml` builds and tests the Linux and Windows wheels on every push to `main` and every pull request, not only on a tag; it still publishes only on a tag.
 
 ## 0.1.15
 

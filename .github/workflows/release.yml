@@ -1,13 +1,26 @@
 name: release
 
-# Push a tag v<version> (the version in pyproject.toml): the manylinux
-# wheels are built, tested (unit and PJSUA2 tests on each wheel) and
-# published to PyPI. The commit already passed ci.yml on main, so CI does not
-# run again here.
+# Every push to main and every pull request: the Linux and Windows wheels are
+# built and tested (unit and PJSUA2 tests on each wheel), so a Windows-only
+# failure shows up before a release. Push a tag v<version> (the version in
+# pyproject.toml) to also publish them to PyPI.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    paths-ignore: &text-only # a tag push ignores this filter
+      - "**.md"
+      - "docs/**"
+      - "examples/api/**"
+      - "LICENSE"
+  pull_request:
+    paths-ignore: *text-only
   workflow_dispatch: # build and test the wheels without publishing
+
+# A newer push makes the running build pointless; a release is never cut short.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
