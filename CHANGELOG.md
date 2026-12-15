@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `phone.request()` (and `options`, `message`) and `call.request()` paired a response with the oldest waiting request of the same method. Two requests in flight could swap answers, and a response that came after its request timed out answered the next one. Each response now carries `request_id` (`Phone.Response`, `Call.Transaction`) and goes to its own request; a late one is dropped.
+
 ## 0.1.15
 
 - Windows x64 wheels, Python 3.11 to 3.15. PJSIP is built with MSBuild (`scripts/build_pjsip.ps1`); audio through Windows' sound devices. Built-in codecs only (no opus), no TLS.

@@ -321,13 +321,18 @@ class Call(CallEvents):
         """In-dialog request (INFO, MESSAGE...). Returns its final
         Call.Transaction (method, code, reason)."""
         lines = tuple(f"{k}: {v}" for k, v in (headers or {}).items())
-        method = method.upper()
-        return await self._then(
-            Native.send_request,
-            (method, lines, body, content_type),
+        index = len(self.timeline)
+        request_id = await self._do(
+            Native.send_request, method.upper(), lines, body, content_type
+        )
+        # Its own transaction: not a late answer to an earlier request, nor
+        # one to a request sent at the same time.
+        return await self._wait(
             self.Transaction,
-            lambda e: e.method == method and e.code >= 200,
-            timeout,
+            lambda e: e.request_id == request_id and e.code >= 200,
+            timeout or self.phone.timeouts.request,
+            True,
+            index,
         )
 
     async def message(self, text, content_type="text/plain"):
@@ -359,13 +364,20 @@ class Call(CallEvents):
             await call.wait_for(Call.Sip, lambda e: e.message.code == 183)
         """
 
+        start = self._cursors.get(event_type, 0)
+        return await self._wait(event_type, predicate, timeout, fail_on_end, start)
+
+    async def _wait(self, event_type, predicate, timeout, fail_on_end, index):
+        """wait_for() from timeline[index]."""
+
         async def scan():
-            index = self._cursors.get(event_type, 0)
+            nonlocal index
             while True:
                 for event in self.timeline[index:]:
                     index += 1
                     if self._is_wanted(event, event_type, predicate, fail_on_end):
-                        self._cursors[event_type] = index
+                        cursor = self._cursors.get(event_type, 0)
+                        self._cursors[event_type] = max(cursor, index)
                         return event
                 self._changed.clear()
                 await self._changed.wait()

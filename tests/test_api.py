@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import socket
 import tempfile
 import time
 import unittest
@@ -45,6 +46,34 @@ async def until(condition, timeout=5):
     async with asyncio.timeout(timeout):
         while not condition():
             await asyncio.sleep(0.02)
+
+
+class SlowPeer:
+    """A SIP peer on UDP that answers only when told to, in any order."""
+
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.settimeout(5)
+        self.uri = f"sip:slow@127.0.0.1:{self.sock.getsockname()[1]}"
+        self.seen = set()  # Call-IDs: PJSIP retransmits over UDP
+
+    async def receive(self):
+        """The next new request, as (lines, address)."""
+        while True:
+            data, address = await asyncio.to_thread(self.sock.recvfrom, 65535)
+            lines = data.decode().split("\r\n")
+            call_id = next(x for x in lines if x.lower().startswith(("call-id:", "i:")))
+            if call_id not in self.seen:
+                self.seen.add(call_id)
+                return lines, address
+
+    def answer(self, request, code):
+        lines, address = request
+        names = ("via", "v", "from", "f", "to", "t", "call-id", "i", "cseq")
+        echo = [x for x in lines if x.split(":")[0].strip().lower() in names]
+        status = [f"SIP/2.0 {code} Test", *echo, "Content-Length: 0", "", ""]
+        self.sock.sendto("\r\n".join(status).encode(), address)
 
 
 @dataclass(kw_only=True)
@@ -213,6 +242,34 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
                 "INFO", "Signal=5", content_type="application/dtmf-relay"
             )
             self.assertEqual((info.method, info.code), ("INFO", 200))
+            # Each request waits for its own transaction
+            both = await asyncio.gather(call.request("INFO"), call.request("INFO"))
+            ids = {info.request_id, *(t.request_id for t in both)}
+            self.assertEqual(len(ids), 3)
+            self.assertNotIn(0, ids)
+
+    async def test_responses_pair_with_their_requests(self):
+        peer = SlowPeer()
+        self.addCleanup(peer.sock.close)
+        # Two OPTIONS at once, answered in reverse order
+        first = asyncio.ensure_future(self.phone.options(peer.uri))
+        a = await peer.receive()
+        second = asyncio.ensure_future(self.phone.options(peer.uri))
+        b = await peer.receive()
+        peer.answer(b, 486)
+        peer.answer(a, 200)
+        self.assertEqual(((await first).code, (await second).code), (200, 486))
+
+        # A late answer to a request that gave up is not the next one's
+        late = asyncio.ensure_future(self.phone.options(peer.uri, timeout=0.3))
+        c = await peer.receive()
+        with self.assertRaises(WaitTimeout):
+            await late
+        following = asyncio.ensure_future(self.phone.options(peer.uri))
+        d = await peer.receive()
+        peer.answer(c, 500)
+        peer.answer(d, 200)
+        self.assertEqual((await following).code, 200)
 
     async def test_events_stream_and_invalid_target(self):
         await self.answer_with_echo()

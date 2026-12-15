@@ -128,7 +128,7 @@ event = await call.wait_for(Call.Sip, lambda e: e.message.code == 183, timeout=1
 | `Call.Stats` | `stats`: `codec`, `rx_packets`, `rx_loss_percent`, `jitter_ms`, `rtt_ms`, `mos` |
 | `Call.Amd` | `amd.result`, `amd.reason`, `amd.leading_silence_ms` |
 | `Call.MediaChanged` | `status`, `held` |
-| `Call.Transaction` | `method`, `code`, `reason` de uma requisição dentro do diálogo |
+| `Call.Transaction` | `method`, `code`, `reason`, `request_id` de uma requisição dentro do diálogo |
 | `Call.TransferStatus`, `Call.TransferRequest` | `code`, `reason`, `final`, `success`; `target`, `accepted` |
 | `Call.Redirected`, `Call.Reinvite` | `target`, `followed`; `has_offer` |
 | `Call.Message`, `Call.Text` | `body`; `text` |
@@ -156,6 +156,8 @@ await phone.request("NOTIFY", "1002", body, headers={"Event": "..."})
 ```
 
 O PJSUA envia essas requisições sem credenciais, então um PABX que as desafia responde 401.
+
+Cada requisição recebe a própria resposta, associada pelo `request_id`, mesmo com várias do mesmo método em andamento. Uma resposta que chega depois do timeout da sua requisição é descartada; ela não responde a próxima. O mesmo vale para `call.request()`.
 
 ```python
 await phone.subscribe("1002")  # eventos Presence

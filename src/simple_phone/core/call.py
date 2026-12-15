@@ -139,6 +139,7 @@ class Call(pj.Call):
         self.ref = ref or uuid4().hex[:12]
         self.account_id = account.account_id
         self.pending = call_id != pj.PJSUA_INVALID_ID
+        self.sent_tsx = None  # set by onCallTsxState while sendRequest() runs
         self.state = "INCOMING" if self.pending else "CALLING"
         self.held = False
         self.muted = False
@@ -289,11 +290,15 @@ class Call(pj.Call):
             body = event.body
             state = body.tsxState
             tsx = state.tsx
+            request_id = int(tsx.pjTransaction or 0)
+            if self.sent_tsx == 0 and tsx.role == pj.PJSIP_ROLE_UAC:
+                self.sent_tsx = request_id  # CALLING, inside send_request()
             self.emit(
                 C.Transaction,
                 method=tsx.method,
                 code=tsx.statusCode,
                 reason=tsx.statusText,
+                request_id=request_id,
             )
         except (AttributeError, pj.Error):
             pass
@@ -668,14 +673,20 @@ class Call(pj.Call):
         self.apply_gain()
 
     def send_request(self, method, headers=(), body="", content_type=""):
-        """In-dialog request (INFO...); its response is a `transaction` event."""
+        """In-dialog request (INFO...). Returns its id: the request_id of the
+        Transaction events of its responses."""
         params = pj.CallSendRequestParam()
         params.method = method.upper()
         add_headers(params.txOption, headers)
         if body:
             params.txOption.contentType = content_type or "text/plain"
             params.txOption.msgBody = body
-        self.sendRequest(params)
+        self.sent_tsx = 0
+        try:
+            self.sendRequest(params)
+            return self.sent_tsx
+        finally:
+            self.sent_tsx = None
 
     def refresh(self):
         """UPDATE: refresh the session without a re-INVITE."""

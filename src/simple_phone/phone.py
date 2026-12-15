@@ -19,8 +19,8 @@ import contextlib
 import inspect
 import logging
 import os
-from collections import defaultdict, deque
 from dataclasses import replace
+from itertools import count
 from uuid import uuid4
 
 from .call import Call
@@ -38,6 +38,7 @@ from .models import (
 )
 
 log = logging.getLogger(__name__)
+_request_ids = count(1)  # Response.request_id of phone.request()
 
 
 class AsyncPhone(PhoneEvents):
@@ -77,7 +78,7 @@ class AsyncPhone(PhoneEvents):
         self._handlers = []  # (event type, filters, function)
         self._incoming = asyncio.Queue()
         self._listeners = []  # (queue, types) of events()
-        self._pending = defaultdict(deque)  # method -> futures of request()
+        self._pending = {}  # request_id -> future of request()
         self._tasks = set()
         self._reg_failure = None
         self._reg_changed = asyncio.Event()
@@ -306,9 +307,8 @@ class AsyncPhone(PhoneEvents):
         these without credentials: a PBX that challenges them answers 401."""
         method = method.upper()
         future = asyncio.get_running_loop().create_future()
-        # shortcut: responses pair with requests by method, in order; two
-        # requests of the same method in flight to different targets could swap.
-        self._pending[method].append(future)
+        request_id = next(_request_ids)
+        self._pending[request_id] = future  # before sending: the answer may be fast
         lines = tuple(f"{k}: {v}" for k, v in (headers or {}).items())
         try:
             await self._run(
@@ -319,14 +319,14 @@ class AsyncPhone(PhoneEvents):
                 body,
                 content_type,
                 self.account_id,
+                request_id,
             )
             timeout = timeout or self.timeouts.request
             return await asyncio.wait_for(future, timeout)
         except TimeoutError:
             raise WaitTimeout(f"response to {method}", timeout) from None
         finally:
-            with contextlib.suppress(ValueError):
-                self._pending[method].remove(future)
+            self._pending.pop(request_id, None)
 
     async def options(self, target, **kwargs):
         return await self.request("OPTIONS", target, **kwargs)
@@ -448,13 +448,10 @@ class AsyncPhone(PhoneEvents):
         self._reg_changed.set()
 
     def _resolve(self, response):
-        """Hand a Response to the oldest request() still waiting for it."""
-        waiting = self._pending[response.method]
-        while waiting:
-            future = waiting.popleft()
-            if not future.done():
-                future.set_result(response)
-                return
+        """Hand a Response to its request(); one that gave up drops it."""
+        future = self._pending.pop(response.request_id, None)
+        if future is not None and not future.done():
+            future.set_result(response)
 
     def _start(self, handler, event):
         try:

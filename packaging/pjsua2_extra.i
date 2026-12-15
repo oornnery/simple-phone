@@ -14,3 +14,12 @@ bool getCompactForm()
     return pjsip_cfg()->endpt.use_compact_form == PJ_TRUE;
 }
 %}
+
+%inline %{
+// SendRequestParam.userData pairs a request with its onSendRequest. SWIG
+// reads a Token (void *) back as an int but cannot set one from Python.
+void setRequestToken(pj::SendRequestParam &prm, long long token)
+{
+    prm.userData = (pj::Token)(intptr_t)token;
+}
+%}

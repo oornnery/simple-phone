@@ -479,12 +479,20 @@ class Endpoint:
         return uri
 
     def send_request(
-        self, method, target, headers=(), body="", content_type="", account_id=None
+        self,
+        method,
+        target,
+        headers=(),
+        body="",
+        content_type="",
+        account_id=None,
+        request_id=0,
     ):
         """Out-of-dialog request (OPTIONS, MESSAGE, NOTIFY...). The final
-        response arrives as a `response` event from the account."""
+        response arrives as a Response event with this request_id."""
         account = self.account_for(account_id)
         params = pj.SendRequestParam()
+        pj.setRequestToken(params, request_id)
         params.method = method.upper()
         params.txOption.targetUri = self.verified_uri(account.config.uri(target))
         add_headers(params.txOption, headers)

@@ -88,6 +88,7 @@ class CallEvents:
         method: str
         code: int
         reason: str
+        request_id: int = 0  # the transaction; call.request() waits for its own
 
     @dataclass(kw_only=True)
     class TransferStatus(CallEvent):  # progress of a transfer we sent
@@ -144,6 +145,7 @@ class PhoneEvents:
         method: str
         code: int
         reason: str
+        request_id: int = 0  # pairs it with its phone.request()
 
     @dataclass(kw_only=True)
     class Message(PhoneEvent):  # MESSAGE received outside a call

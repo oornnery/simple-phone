@@ -97,6 +97,7 @@ class Account(pj.Account):
                 code=tsx.statusCode,
                 reason=tsx.statusText,
                 account_id=self.account_id,
+                request_id=int(prm.userData or 0),
             )
         except (AttributeError, pj.Error):
             pass
