@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.18
 
 - Profiles can be TOML (`.toml`), which takes comments; `examples/accounts/pbx-full.toml` is `pbx-full.json` in TOML. JSON still works.
 - The command's RTP table no longer cuts values: one small table per stream, with the stream, codec and remote address in its title (and where RTP really comes from, when that differs), so the rows fit 80 columns.
