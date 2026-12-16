@@ -87,9 +87,22 @@ class ArgumentsTest(unittest.TestCase):
             self.assertEqual((settings.media, settings.wav_loop), ("wav", True))
             self.assertTrue(Path(settings.wav).exists())
 
+    def test_toml_profile_reads_like_json(self):
+        folder = Path(tempfile.mkdtemp())
+        values = {"server": "pbx", "user": "1001", "codec": "PCMA,PCMU"}
+        (folder / "a.json").write_text(json.dumps(values), encoding="utf-8")
+        (folder / "a.toml").write_text(
+            'server = "pbx"\nuser = "1001"\ncodec = "PCMA,PCMU"\n', encoding="utf-8"
+        )
+        loaded = [
+            cli.settings_from(cli.parse_args(["call", "1002", "--profile", str(path)]))
+            for path in (folder / "a.json", folder / "a.toml")
+        ]
+        self.assertEqual(loaded[0], loaded[1])
+
     def test_example_profiles_are_valid(self):
         folder = Path(__file__).resolve().parents[1] / "examples" / "accounts"
-        for path in folder.glob("*.json"):
+        for path in [*folder.glob("*.json"), *folder.glob("*.toml")]:
             with self.subTest(path.name):
                 opt = cli.parse_args(["call", "1002", "--profile", str(path)])
                 cli.settings_from(opt)
@@ -167,8 +180,16 @@ class CommandsTest(unittest.TestCase):
         self.addCleanup(answer.wait)
         self.addCleanup(answer.kill)
         time.sleep(1.5)  # its endpoint starts
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(cli.main(["call", "127.0.0.1:5099", "--duration", "1"]), 0)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            # --dtmf-delay (2 s by default) is past --duration: no DTMF, but
+            # the call still lasts --duration instead of hanging up at once.
+            status = cli.main(
+                ["call", "127.0.0.1:5099", "--duration", "1", "--dtmf", "1"]
+            )
+        self.assertEqual(status, 0, output.getvalue())
+        self.assertIn("--dtmf not sent", output.getvalue())
+        self.assertRegex(output.getvalue(), r"connected +(0\.9|1\.)")
 
     def test_media_starts_after_its_delay(self):
         answer = subprocess.Popen(

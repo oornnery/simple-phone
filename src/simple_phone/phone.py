@@ -85,7 +85,7 @@ class AsyncPhone(PhoneEvents):
 
     @classmethod
     def from_profile(cls, path, **kwargs):
-        """A JSON profile (see examples/accounts). The password comes from the
+        """A JSON or TOML profile (see examples/accounts). The password comes from the
         variable named by its password_env (default SIP_PASSWORD)."""
         values = load_profile(path)
         variable = values.pop("password_env", "SIP_PASSWORD")
@@ -148,7 +148,7 @@ class AsyncPhone(PhoneEvents):
         own RTP range and calls.
 
             await phone.account(user="1002")  # this phone's settings, another user
-            await phone.account("1002.json")  # a JSON profile
+            await phone.account("1002.json")  # a JSON or TOML profile
             await phone.account(Settings(...))
         """
         hub = self._require()

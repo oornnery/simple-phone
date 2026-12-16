@@ -1,6 +1,7 @@
-"""Personal profiles are plain JSON. Credentials are referenced by env name."""
+"""Personal profiles are plain JSON or TOML. Credentials are referenced by env name."""
 
 import json
+import tomllib
 from dataclasses import fields, replace
 from pathlib import Path
 
@@ -26,7 +27,11 @@ ENDPOINT_FIELDS = {
 
 
 def load_profile(path):
-    profile = json.loads(Path(path).read_text(encoding="utf-8"))
+    text = Path(path).read_text(encoding="utf-8")
+    if Path(path).suffix.lower() == ".toml":
+        profile = tomllib.loads(text)
+    else:
+        profile = json.loads(text)
     allowed = {f.name for f in fields(Config)} | {"password_env"}
     if not isinstance(profile, dict) or set(profile) - allowed:
         raise ValueError("Profile contains unknown settings")

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Profiles can be TOML (`.toml`), which takes comments; `examples/accounts/pbx-full.toml` is `pbx-full.json` in TOML. JSON still works.
+- The command's RTP table no longer cuts values: one small table per stream, with the stream, codec and remote address in its title (and where RTP really comes from, when that differs), so the rows fit 80 columns.
+- Fixed: `call` and `answer` hung up right after the answer when `--dtmf-delay` or `--media-delay` was not before `--duration` (the DTMF default delay is 2 s, so `--duration 2 --dtmf 1` did it). The step is now skipped with a warning and the call lasts `--duration`.
+- docs/cli.md: two accounts on this machine from two terminals, with their own ports.
+
 ## 0.1.17
 
 - DTMF received carries its duration: `report.raw["dtmf_received"]` entries have `method` and `duration_ms` (from PJSUA's `onDtmfEvent`), and the command prints them. An RFC 4733 digit and a SIP INFO in flight together each get their own end.

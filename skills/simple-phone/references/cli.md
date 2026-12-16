@@ -90,7 +90,7 @@ Flags override the profile, and `--set` overrides both. `--set` reads JSON value
 
 ## Profiles
 
-A profile keeps an account in a JSON file: any `Settings` field, plus `password_env`, the name of the variable that holds the password (default `SIP_PASSWORD`). The password itself never goes in the file.
+A profile keeps an account in a JSON or TOML file (by its extension, `.json` or `.toml`): any `Settings` field, plus `password_env`, the name of the variable that holds the password (default `SIP_PASSWORD`). The password itself never goes in the file.
 
 ```json
 {
@@ -112,13 +112,25 @@ simple-phone doctor --profile pbx.json
 | Example | For |
 |---|---|
 | [pbx.json](../examples/accounts/pbx.json) | An extension registered with a PBX |
-| [pbx-full.json](../examples/accounts/pbx-full.json) | Digest login, identity domain, outbound proxy, codecs, PRACK, session timer, MWI, following 3xx |
+| [pbx-full.json](../examples/accounts/pbx-full.json), [pbx-full.toml](../examples/accounts/pbx-full.toml) | The same in JSON and in TOML, which takes comments: Digest login, identity domain, outbound proxy, codecs, PRACK, session timer, MWI, following 3xx |
 | [trunk.json](../examples/accounts/trunk.json) | A trunk authenticated by IP: no REGISTER |
 | [nat.json](../examples/accounts/nat.json) | Behind NAT: TCP, STUN, ICE, and SRTP when the other side offers it |
 | [answer-echo.json](../examples/accounts/answer-echo.json) | The answering side of a test: echoes and records what it hears |
 | [local.json](../examples/accounts/local.json), [local-b.json](../examples/accounts/local-b.json) | Two accounts on this machine, no PBX |
 
 From Python: `AsyncPhone.from_profile("pbx.json")`.
+
+Two accounts on this machine, each in its own terminal. The second process needs its own SIP and RTP ports:
+
+```bash
+simple-phone answer --profile examples/accounts/local-b.json --local-port 5080 --rtp-port 41000 --media echo --timeout 60
+```
+
+```bash
+simple-phone call sip:1002@127.0.0.1:5080 --profile examples/accounts/local.json --duration 5 --dtmf '12#'
+```
+
+The answering side prints the digits with their durations (`12# (200, 200, 200 ms)`); both print the RTP of each direction, and the SSRC one sends is the one the other receives.
 
 ## Media modes
 

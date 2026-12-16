@@ -17,7 +17,7 @@ async with phone:  # starts PJSIP and registers; raises RegistrationFailed
     ...  # leaving the block hangs up, unregisters and stops
 ```
 
-The keyword arguments are the fields of `Settings`. You can also pass a `Settings` object, or load a JSON file with the same fields:
+The keyword arguments are the fields of `Settings`. You can also pass a `Settings` object, or load a JSON or TOML file with the same fields:
 
 ```python
 phone = AsyncPhone(Settings(server="pbx.example.com", user="1001"), password="...")
@@ -44,7 +44,7 @@ The most used settings:
 | `follow_redirects`, `accept_transfers` | Follow a 3xx; accept a REFER | `False`, `True` |
 | `compact_headers` | Send header names in compact form (`i:`, `f:`, `v:`...). Applies to every account of the process | `False` |
 
-`await phone.account(user="1002", password=...)` adds another account on the same endpoint. It keeps this phone's settings except the ones you pass, shares the SIP port, and takes RTP ports 200 above the last account. It also takes a JSON profile path or a `Settings`. With `register=False`, two accounts can call each other at `phone.uri`, with no server.
+`await phone.account(user="1002", password=...)` adds another account on the same endpoint. It keeps this phone's settings except the ones you pass, shares the SIP port, and takes RTP ports 200 above the last account. It also takes a JSON or TOML profile path or a `Settings`. With `register=False`, two accounts can call each other at `phone.uri`, with no server.
 
 `Limits(max_calls=4, calls_per_second=None)` paces outgoing calls: `dial()` waits for a free slot and raises `PoolTimeout` after `Timeouts.pool` seconds. `Timeouts(register=30, setup=30, pool=30, request=10)` sets the default waits.
 

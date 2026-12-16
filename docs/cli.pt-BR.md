@@ -90,7 +90,7 @@ As flags têm precedência sobre o perfil, e `--set` sobre os dois. `--set` lê 
 
 ## Perfis
 
-Um perfil guarda uma conta num arquivo JSON: qualquer campo de `Settings`, mais `password_env`, o nome da variável que guarda a senha (padrão `SIP_PASSWORD`). A senha em si nunca vai no arquivo.
+Um perfil guarda uma conta num arquivo JSON ou TOML (pela extensão, `.json` ou `.toml`): qualquer campo de `Settings`, mais `password_env`, o nome da variável que guarda a senha (padrão `SIP_PASSWORD`). A senha em si nunca vai no arquivo.
 
 ```json
 {
@@ -112,13 +112,25 @@ simple-phone doctor --profile pbx.json
 | Exemplo | Para |
 |---|---|
 | [pbx.json](../examples/accounts/pbx.json) | Um ramal registrado num PABX |
-| [pbx-full.json](../examples/accounts/pbx-full.json) | Login Digest, domínio da identidade, proxy de saída, codecs, PRACK, session timer, MWI, seguir 3xx |
+| [pbx-full.json](../examples/accounts/pbx-full.json), [pbx-full.toml](../examples/accounts/pbx-full.toml) | O mesmo em JSON e em TOML, que aceita comentários: login Digest, domínio da identidade, proxy de saída, codecs, PRACK, session timer, MWI, seguir 3xx |
 | [trunk.json](../examples/accounts/trunk.json) | Um trunk autenticado por IP: sem REGISTER |
 | [nat.json](../examples/accounts/nat.json) | Atrás de NAT: TCP, STUN, ICE e SRTP quando o outro lado oferece |
 | [answer-echo.json](../examples/accounts/answer-echo.json) | O lado que atende num teste: devolve e grava o que ouve |
 | [local.json](../examples/accounts/local.json), [local-b.json](../examples/accounts/local-b.json) | Duas contas nesta máquina, sem PABX |
 
 Pelo Python: `AsyncPhone.from_profile("pbx.json")`.
+
+Duas contas nesta máquina, cada uma no seu terminal. O segundo processo precisa das próprias portas SIP e RTP:
+
+```bash
+simple-phone answer --profile examples/accounts/local-b.json --local-port 5080 --rtp-port 41000 --media echo --timeout 60
+```
+
+```bash
+simple-phone call sip:1002@127.0.0.1:5080 --profile examples/accounts/local.json --duration 5 --dtmf '12#'
+```
+
+O lado que atende mostra os dígitos com as durações (`12# (200, 200, 200 ms)`); os dois mostram o RTP de cada sentido, e o SSRC que um envia é o que o outro recebe.
 
 ## Modos de mídia
 

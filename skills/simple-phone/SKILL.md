@@ -118,7 +118,7 @@ simple-phone call sip:1002@127.0.0.1:5080 --profile examples/accounts/local.json
 
 ## Settings that matter most
 
-Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is always the `password=` argument (or `$SIP_PASSWORD` with `AsyncPhone.from_profile("account.json")`); never put it in a profile file or in code you commit.
+Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is always the `password=` argument (or `$SIP_PASSWORD` with `AsyncPhone.from_profile("account.json")`; `.toml` profiles work too); never put it in a profile file or in code you commit.
 
 | Setting | Use |
 |---|---|

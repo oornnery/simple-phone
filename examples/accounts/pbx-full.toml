@@ -1,0 +1,16 @@
+# pbx-full.json in TOML, where each setting can carry a comment.
+account_id = "pbx-full"
+server = "pbx.example.com"           # registrar
+port = 5060
+user = "1001"                        # the extension
+auth_user = "1001-login"             # Digest login, when it differs from user
+domain = "voip.example.com"          # identity domain, when it differs from server
+proxy = "sip:sbc.example.com:5060;lr"
+password_env = "SIP_PASSWORD"        # the password stays in the environment
+local_port = 5070
+rtp_port = 40000
+codec = "PCMA,PCMU,opus"
+prack = "optional"                   # 100rel
+session_timer = "optional"           # RFC 4028
+mwi = true                           # voicemail status
+follow_redirects = true              # follow a 3xx

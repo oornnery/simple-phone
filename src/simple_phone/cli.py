@@ -10,7 +10,7 @@
 
 The password comes from $SIP_PASSWORD (or the profile's password_env), or
 is asked on the terminal. Any Settings field not covered by a flag can be
-set with --set name=value or in a JSON profile.
+set with --set name=value or in a JSON or TOML profile.
 
 Exit status: call/answer 0 answered with audio, 1 anything else;
 options/message 0 on any response, 1 on none; 130 interrupted.
@@ -45,7 +45,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from rich.console import Console
+from rich.console import Console, Group
 from rich.markup import escape
 from rich.table import Table
 
@@ -80,7 +80,7 @@ def parse_args(argv=None):
     common = argparse.ArgumentParser(add_help=False)
     group = common.add_argument_group("account")
     add = group.add_argument
-    add("--profile", help="JSON profile: Settings fields and password_env")
+    add("--profile", help="JSON or TOML profile: Settings fields and password_env")
     add("--server", help="registrar or trunk host")
     add("--port", type=int, help="registrar port (default 5060)")
     add("--user", help="SIP user or extension")
@@ -461,10 +461,15 @@ async def talk(call, opt, settings):
         except PhoneError as exc:  # e.g. no telephone-event: the call goes on
             console.print(f"[yellow]DTMF not sent:[/] {exc}")
 
-    steps = [(opt.media_delay, send_media)] if opt.media_delay else []
-    steps += [(opt.dtmf_delay, send_dtmf)] if opt.dtmf else []
-    for at, step in sorted(steps, key=lambda s: s[0]):
-        if at >= opt.duration or await ended_within(call, start + at - loop.time()):
+    steps = [(opt.media_delay, "--media", send_media)] if opt.media_delay else []
+    steps += [(opt.dtmf_delay, "--dtmf", send_dtmf)] if opt.dtmf else []
+    for at, name, step in sorted(steps, key=lambda s: s[0]):
+        if at >= opt.duration:  # skip it, but still stay connected --duration
+            console.print(
+                f"[yellow]{name} not sent:[/] its delay is not before --duration"
+            )
+            continue
+        if await ended_within(call, start + at - loop.time()):
             return
         await step()
     await ended_within(call, start + opt.duration - loop.time())
@@ -589,37 +594,43 @@ def report_rows(table, call, report):
 
 
 def streams_table(streams):
-    table = Table(
-        "stream",
-        "codec",
-        "remote RTP",
-        "dir",
-        "PT",
-        "SSRC",
-        "packets",
-        "lost",
-        "jitter ms",
-        "RTT ms",
-        "MOS",
-    )
+    """One table per RTP stream: what is the same for both directions goes in
+    the title, so the rows fit 80 columns. A value never ends in an ellipsis."""
+    tables = []
     for s in streams:
+        source = s.get("source_rtp")
+        title = (
+            f"stream {s['media_index']}.{s['generation']}  "
+            f"{s['codec']}/{s['clock_rate_hz']}  remote {s['remote_rtp']}"
+        )
+        if source and source != s["remote_rtp"]:
+            title += f"  (RTP from {source})"  # NAT, or a media relay
+        table = Table(title=escape(title), title_justify="left")
+        for name in (
+            "dir",
+            "PT",
+            "SSRC",
+            "packets",
+            "lost",
+            "jitter ms",
+            "RTT ms",
+            "MOS",
+        ):
+            table.add_column(name, overflow="fold")
         for name in ("tx", "rx"):
             d = s[name]
-            jitter = (d.get("jitter_ms") or {}).get("mean")
             table.add_row(
-                f"{s['media_index']}.{s['generation']}",
-                f"{s['codec']}/{s['clock_rate_hz']}",
-                s["remote_rtp"],
                 name.upper(),
                 dash(s.get(f"{name}_pt")),
                 hex_or_dash(s.get("ssrc" if name == "tx" else "peer_ssrc")),
                 str(d["packets"]),
                 str(d["lost_packets"]),
-                dash(jitter),
+                dash((d.get("jitter_ms") or {}).get("mean")),
                 dash((s.get("rtt_ms") or {}).get("mean")),
                 dash(s.get("mos_estimated")),
             )
-    return table
+        tables.append(table)
+    return Group(*tables)
 
 
 def dash(value):
