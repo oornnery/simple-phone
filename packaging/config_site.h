@@ -3,3 +3,6 @@
 #define PJSUA_MAX_PLAYERS        64     /* upstream default: 32 */
 #define PJSUA_MAX_RECORDERS      64     /* upstream default: 32 */
 #define PJ_IOQUEUE_MAX_HANDLES   512    /* each call opens RTP + RTCP sockets */
+/* RTCP statistics read by Call reports (StreamStat.rtcp): */
+#define PJMEDIA_RTCP_STAT_HAS_IPDV        1  /* upstream default: 0 */
+#define PJMEDIA_RTCP_STAT_HAS_RAW_JITTER  1  /* upstream default: 0 */

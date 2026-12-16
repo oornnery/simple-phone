@@ -138,7 +138,7 @@ ffmpeg -i speech.mp3 -ar 8000 -ac 1 -c:a pcm_s16le reference.wav
 
 ## Results
 
-The summary shows the result, the final SIP status, the Call-ID, the time to answer, the time connected, and the AMD verdict. Below it, one table row per RTP stream and direction: codec, remote address, packets, loss, jitter, RTT and estimated MOS.
+The summary shows the result, the final SIP status, the Call-ID, the time to answer, the time connected, and the AMD verdict. Below it, one table row per RTP stream and direction: codec, remote address, payload type, SSRC, packets, loss, jitter, RTT and estimated MOS. The DTMF received come with their durations in ms (`?` when unknown).
 
 | Result | Exit status | Meaning |
 |---|---|---|
@@ -160,7 +160,7 @@ How to read the numbers:
 - MOS is a network estimate: the E-model (ITU-T G.107) applied to loss, jitter and RTT with G.711 parameters. It never looks at the audio and tops out near 4.4. Use it to compare routes.
 - A re-INVITE that rebuilds a stream adds a new entry (`stream 0.2`).
 
-The JSON report adds the SIP and registration events with UTC times, the DTMF received, and the warnings. It never contains the password. It does contain numbers and identifiers, so review it before you share it.
+The JSON report adds the SIP and registration events with UTC times, the DTMF received, and the warnings, plus every stream detail listed in the [API](api.md) (jitter buffer, IPDV, CNAME, source addresses). It never contains the password. It does contain numbers and identifiers, so review it before you share it.
 
 ## Who answered (AMD)
 

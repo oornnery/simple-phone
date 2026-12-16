@@ -84,6 +84,7 @@ O que uma chamada faz:
 | `transfer(target)`, `attended_transfer(outra)` | REFER; o andamento chega como `Call.TransferStatus` |
 | `conference(outra)` | Mistura o áudio de duas chamadas |
 | `mute()`, `gain(microphone, speaker)` | Níveis |
+| `levels()` | Nível do áudio agora, de 0 a 100: `rx` vindo do outro lado, `tx` enviado a ele. Consulte em loop para um VU meter |
 | `request(method, body)`, `message(text)`, `update()` | INFO, MESSAGE e UPDATE dentro do diálogo |
 | `send_text(text)` | Texto em tempo real (RFC 4103); exige `Settings(text=True)` nos dois lados |
 | `amd(timeout=10, settle=0, transcribe=0, **limits)` | Quem atendeu: `human`, `machine`, `voicemail`, `sit`, `silence`, `unsure`, `ivr`. `settle` continua ouvindo por uma decisão posterior (bipe, SIT, ou voz depois de `silence`). `transcribe=8` também julga 8 s de palavras com o STT do telefone (desligado por padrão: custa caro). `limits` são campos `amd_*` só para esta chamada |
@@ -136,7 +137,7 @@ event = await call.wait_for(Call.Sip, lambda e: e.message.code == 183, timeout=1
 | Evento do telefone | Campos |
 |---|---|
 | `AsyncPhone.Incoming` | `call`, `remote_uri` |
-| `AsyncPhone.Registration` | `code`, `reason`, `active` |
+| `AsyncPhone.Registration` | `code`, `reason`, `active`, `expires` (segundos concedidos) |
 | `AsyncPhone.Sip` | `message`, para REGISTER, OPTIONS e outras fora de chamada |
 | `AsyncPhone.Message`, `AsyncPhone.Typing` | `from_uri`, `body`; `from_uri`, `typing` |
 | `AsyncPhone.Presence`, `AsyncPhone.DialogState` | `uri`, `online`, `note`; `uri`, `state` |
@@ -189,6 +190,18 @@ stream.write(pcm)
 async for stats in call.stats():  # estatísticas RTP, uma vez por segundo
     ...
 ```
+
+O `report.raw` guarda o resto. `dtmf_received` lista cada dígito com `method` e `duration_ms` (`None` quando o fim de um dígito RFC 4733 se perdeu). `remote_offerer`, `connect_duration_ms` e `total_duration_ms` vêm do PJSUA. Cada entrada de `streams` tem, além dos contadores de `stats`:
+
+| Campos | O quê |
+|---|---|
+| `ssrc`, `peer_ssrc`, `peer_cname` | Nosso SSRC RTP, o do outro lado visto no RTP dele, o CNAME do RTCP dele (depois do primeiro relatório RTCP) |
+| `tx_pt`, `rx_pt`, `tx_dtmf_pt`, `rx_dtmf_pt` | Payload types negociados; `-1` sem telephone-event |
+| `direction`, `ptime_ms`, `vad`, `plc`, `cng` | Direção do SDP e configuração do codec |
+| `remote_rtp`, `remote_rtcp`, `source_rtp`, `source_rtcp`, `local_rtp` | Endereços do SDP, de onde os pacotes chegam de fato, e os nossos |
+| `rx`, `tx` | Pacotes, perdas, duplicados, fora de ordem, jitter, `loss_period_ms` (mín/médio/máx/último) |
+| `rx_ipdv_ms`, `rx_raw_jitter_ms`, `rtt_ms` | Variação de atraso entre pacotes, jitter sem suavização, ida e volta do RTCP |
+| `jitter_buffer` | Atraso (`min`/`avg`/`max`/`dev_delay_ms`), prefetch, burst e quadros `lost`, `discarded`, `empty` |
 
 Áudio de teste, em PCM 16 bits mono a 8 kHz. `noise()` é tão alto quanto a fala, mas não tem tom, então o AMD e o `listen()` o tomam por alguém falando:
 

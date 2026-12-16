@@ -483,6 +483,11 @@ class Call(CallEvents):
             self._changed.clear()
             await self._changed.wait()
 
+    async def levels(self):
+        """Audio level now, 0 to 100: {"rx": from the far end, "tx": sent to it}.
+        Poll it for a VU meter."""
+        return await self._do(Native.levels)
+
     async def stats(self):
         """Live RTP statistics, every stats_interval, until the call ends."""
         async for event in self.events(self.Stats):

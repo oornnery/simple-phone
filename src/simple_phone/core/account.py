@@ -84,6 +84,7 @@ class Account(pj.Account):
             code=code,
             reason=reason,
             active=active,
+            expires=int(info.regExpiresSec) if active else 0,
             account_id=self.account_id,
         )
 

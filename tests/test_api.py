@@ -205,6 +205,52 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(digits, ["2"])
         self.assertEqual(self.other.errors, [])
 
+    async def test_stream_details_dtmf_durations_and_levels(self):
+        sound = Path(tempfile.mkdtemp()) / "noise.wav"
+        save_wav(sound, noise(10))
+        answered = []
+
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            answered.append(event.call)
+            await event.call.answer(media="wav", wav=sound)  # we stay silent
+
+        async with self.phone.call(self.other.uri) as call:
+            await call.dtmf("42")  # RFC 4733
+            await call.request(
+                "INFO",
+                "Signal=7\r\nDuration=250\r\n",
+                content_type="application/dtmf-relay",
+            )
+            await call.wait_for(Call.Stats, lambda e: e.stats.rx_packets >= 50)
+            levels = await call.levels()
+        self.assertGreater(levels["rx"], 0)  # the far end's noise
+        self.assertEqual(levels["tx"], 0)  # our silence
+        far = await answered[0].ended()
+
+        received = far.raw["dtmf_received"]
+        # The INFO overtakes the 2, still sounding: each end finds its digit
+        by_digit = {d["digit"]: d for d in received}
+        self.assertEqual(sorted(by_digit), ["2", "4", "7"])
+        self.assertEqual(by_digit["7"]["method"], "info")
+        self.assertEqual(by_digit["7"]["duration_ms"], 250)
+        for digit in "42":
+            self.assertEqual(by_digit[digit]["method"], "rfc4733")
+            self.assertGreater(by_digit[digit]["duration_ms"], 0)
+
+        ours, theirs = call.report.raw["streams"][-1], far.raw["streams"][-1]
+        self.assertIsNotNone(ours["ssrc"])
+        self.assertEqual(ours["ssrc"], theirs["peer_ssrc"])
+        self.assertEqual(theirs["ssrc"], ours["peer_ssrc"])
+        self.assertEqual(
+            (ours["direction"], ours["tx_pt"], ours["ptime_ms"]), ("sendrecv", 8, 20)
+        )
+        self.assertGreaterEqual(ours["tx_dtmf_pt"], 96)  # telephone-event is dynamic
+        self.assertIsNotNone(ours["rx_ipdv_ms"])
+        self.assertIsNotNone(ours["rx_raw_jitter_ms"])
+        self.assertIn("min_delay_ms", ours["jitter_buffer"])
+        self.assertIsNotNone(call.report.raw["connect_duration_ms"])
+
     async def test_rejected_call_raises_with_code(self):
         call = await self.phone.dial(self.other.uri)
         incoming = await self.other.incoming(timeout=5)

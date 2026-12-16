@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- DTMF received carries its duration: `report.raw["dtmf_received"]` entries have `method` and `duration_ms` (from PJSUA's `onDtmfEvent`), and the command prints them. An RFC 4733 digit and a SIP INFO in flight together each get their own end.
+- Stream details in `report.raw["streams"]`: SSRC (ours and the far end's, read from the RTP sessions), the peer's RTCP CNAME, payload types (audio and telephone-event), SDP direction, ptime/VAD/PLC/CNG, RTCP addresses (SDP and real source), the whole jitter buffer, IPDV, unsmoothed jitter and loss periods. The command's stream table adds PT and SSRC.
+- Native: `PJMEDIA_RTCP_STAT_HAS_IPDV` and `PJMEDIA_RTCP_STAT_HAS_RAW_JITTER` are on, and the binding adds `streamSsrc()`.
+- `call.levels()`: the audio level now, 0 to 100, from the far end (`rx`) and to it (`tx`).
+- `Phone.Registration.expires`: the seconds the registrar granted. The report adds `remote_offerer`, `connect_duration_ms` and `total_duration_ms` from PJSUA.
+
 ## 0.1.16
 
 - Fixed: `phone.request()` (and `options`, `message`) and `call.request()` paired a response with the oldest waiting request of the same method. Two requests in flight could swap answers, and a response that came after its request timed out answered the next one. Each response now carries `request_id` (`Phone.Response`, `Call.Transaction`) and goes to its own request; a late one is dropped.

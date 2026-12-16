@@ -12,10 +12,23 @@ from ..events import CallEvents as C
 from ..models import Amd
 from .amd import LIMITS, Detector
 from .config import DTMF_DIGITS
-from .metrics import direction, estimate_mos, millis, utc_now
+from .metrics import (
+    DIRECTIONS,
+    codec_setting,
+    direction,
+    estimate_mos,
+    jitter_buffer,
+    millis,
+    ssrc,
+    time_ms,
+    utc_now,
+)
 
 TAP_RATE = 8000  # received audio handed to Python: 16-bit mono, 20 ms frames
 _tokens = count(1)
+# Not in the SWIG binding: pjmedia_stream_dtmf_event_flags, pjsua.h
+DTMF_IS_UPDATE, DTMF_IS_END = 1 << 0, 1 << 1
+UNKNOWN_DTMF_DURATION = 0xFFFFFFFF  # PJSUA_UNKNOWN_DTMF_DURATION
 MEDIA_STATUS = {0: "NONE", 1: "ACTIVE", 2: "LOCAL_HOLD", 3: "REMOTE_HOLD", 4: "ERROR"}
 
 
@@ -149,6 +162,8 @@ class Call(pj.Call):
         self.last = {}  # Call-ID, URIs, last SIP code and reason
         self.events = []
         self.dtmf = []
+        self.native_streams = {}  # media index -> pjmedia_stream address
+        self.dtmf_open = {}  # method -> its digit still sounding
         self.streams = {}  # "index:generation" -> latest snapshot
         self.generation = {}
         self.links = []  # bridge connections, also keeps them alive
@@ -198,6 +213,9 @@ class Call(pj.Call):
             "remote_uri": info.remoteUri,
             "last_sip_code": code,
             "last_sip_reason": info.lastReason,
+            "remote_offerer": bool(info.remOfferer),
+            "connect_duration_ms": time_ms(info.connectDuration),
+            "total_duration_ms": time_ms(info.totalDuration),
         }
         self.events.append(
             {
@@ -261,18 +279,28 @@ class Call(pj.Call):
         # keep the counters of the old stream from being overwritten.
         index = int(prm.streamIdx)
         self.generation[index] = self.generation.get(index, 0) + 1
+        self.native_streams[index] = int(prm.stream)  # valid until destroyed
 
     def onStreamDestroyed(self, prm):
         # Last chance to read the counters, e.g. when the peer hangs up.
         self.sample_stream(int(prm.streamIdx), "stream_destroyed")
+        self.native_streams.pop(int(prm.streamIdx), None)
 
-    def onDtmfDigit(self, prm):
-        self.dtmf.append({"at": utc_now(), "digit": prm.digit})
-        self.emit(
-            C.Dtmf,
-            digit=prm.digit,
-            method="info" if prm.method == pj.PJSUA_DTMF_METHOD_SIP_INFO else "rfc4733",
-        )
+    def onDtmfEvent(self, prm):
+        # RFC 4733: once when the digit starts, updates, then its end with the
+        # total duration (the end can be lost). SIP INFO: one event, the end.
+        # One digit at a time per method; the methods can interleave.
+        method = "info" if prm.method == pj.PJSUA_DTMF_METHOD_SIP_INFO else "rfc4733"
+        if not prm.flags & DTMF_IS_UPDATE:
+            entry = {"at": utc_now(), "digit": prm.digit, "method": method}
+            self.dtmf_open[method] = {**entry, "duration_ms": None}
+            self.dtmf.append(self.dtmf_open[method])
+            self.emit(C.Dtmf, digit=prm.digit, method=method)
+        entry = self.dtmf_open.get(method)
+        if prm.flags & DTMF_IS_END and entry is not None:
+            del self.dtmf_open[method]
+            if prm.duration != UNKNOWN_DTMF_DURATION:
+                entry["duration_ms"] = int(prm.duration)
 
     def onCallTransferStatus(self, prm):
         self.emit(
@@ -373,6 +401,12 @@ class Call(pj.Call):
     def audio(self):
         """The call's port in the conference bridge; the call must be live."""
         return self.getAudioMedia(-1)
+
+    def levels(self):
+        """Audio level now, 0 to 100: rx from the far end, tx sent to it."""
+        audio = self.audio()
+        # PJSUA2 names them from the bridge port's side, the other way round.
+        return {"rx": int(audio.getTxLevel()), "tx": int(audio.getRxLevel())}
 
     @staticmethod
     def devices():
@@ -717,10 +751,12 @@ class Call(pj.Call):
         try:
             transport = self.getMedTransportInfo(index)
             local_rtp, source_rtp = transport.localRtpName, transport.srcRtpName
+            source_rtcp = transport.srcRtcpName
         except pj.Error:
-            local_rtp = source_rtp = ""
+            local_rtp = source_rtp = source_rtcp = ""
         rx, rtt = direction(stat.rxStat), millis(stat.rttUsec)
         jbuf = stream_stat.jbuf
+        native = self.native_streams.get(index, 0)
         self.streams[f"{index}:{generation}"] = {
             "media_index": index,
             "generation": generation,
@@ -728,18 +764,26 @@ class Call(pj.Call):
             "sample_source": source,
             "codec": info.codecName,
             "clock_rate_hz": int(info.codecClockRate),
+            **codec_setting(info.audCodecParam),
+            "direction": DIRECTIONS.get(int(info.dir), str(info.dir)),
+            "tx_pt": int(info.txPt),
+            "rx_pt": int(info.rxPt),
+            "tx_dtmf_pt": int(info.audTxEventPt),  # -1: no telephone-event
+            "rx_dtmf_pt": int(info.audRxEventPt),
+            "ssrc": ssrc(pj.streamSsrc(native, False)),
+            "peer_ssrc": ssrc(pj.streamSsrc(native, True)),
+            "peer_cname": stat.peerSdes.cname or None,  # after its first RTCP
             "remote_rtp": info.remoteRtpAddress,
+            "remote_rtcp": info.remoteRtcpAddress,
             "local_rtp": local_rtp,
             "source_rtp": source_rtp,
+            "source_rtcp": source_rtcp,
             "tx": direction(stat.txStat),
             "rx": rx,
+            "rx_ipdv_ms": millis(stat.rxIpdvUsec),
+            "rx_raw_jitter_ms": millis(stat.rxRawJitterUsec),
             "rtt_ms": rtt,
-            "jitter_buffer": {
-                "avg_delay_ms": int(jbuf.avgDelayMsec),
-                "max_delay_ms": int(jbuf.maxDelayMsec),
-                "lost": int(jbuf.lost),
-                "discarded": int(jbuf.discard),
-            },
+            "jitter_buffer": jitter_buffer(jbuf),
             "mos_estimated": estimate_mos(rx, rtt)
             if info.codecName.upper() in ("PCMA", "PCMU")
             else None,

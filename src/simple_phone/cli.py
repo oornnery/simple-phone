@@ -582,7 +582,10 @@ def report_rows(table, call, report):
     if amd:
         table.add_row("AMD", f"{amd.result} ({escape(amd.reason)})")
     if call.dtmf_received:
-        table.add_row("DTMF ←", call.dtmf_received)
+        durations = [d["duration_ms"] for d in report.raw.get("dtmf_received", [])]
+        ms = ", ".join("?" if d is None else str(d) for d in durations)
+        digits = call.dtmf_received
+        table.add_row("DTMF ←", f"{digits} ({ms} ms)" if ms else digits)
 
 
 def streams_table(streams):
@@ -591,6 +594,8 @@ def streams_table(streams):
         "codec",
         "remote RTP",
         "dir",
+        "PT",
+        "SSRC",
         "packets",
         "lost",
         "jitter ms",
@@ -606,6 +611,8 @@ def streams_table(streams):
                 f"{s['codec']}/{s['clock_rate_hz']}",
                 s["remote_rtp"],
                 name.upper(),
+                dash(s.get(f"{name}_pt")),
+                hex_or_dash(s.get("ssrc" if name == "tx" else "peer_ssrc")),
                 str(d["packets"]),
                 str(d["lost_packets"]),
                 dash(jitter),
@@ -617,6 +624,10 @@ def streams_table(streams):
 
 def dash(value):
     return "-" if value is None else f"{value:g}"
+
+
+def hex_or_dash(value):
+    return "-" if value is None else f"{value:08x}"
 
 
 def save_json(path, call, error):

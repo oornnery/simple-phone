@@ -135,6 +135,7 @@ class PhoneEvents:
         code: int
         reason: str
         active: bool
+        expires: int = 0  # seconds the registrar granted; 0 when not active
 
     @dataclass(kw_only=True)
     class Sip(PhoneEvent):  # outside a call: REGISTER, OPTIONS, MESSAGE...

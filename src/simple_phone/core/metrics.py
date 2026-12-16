@@ -17,6 +17,52 @@ def millis(stat):
     }
 
 
+# pjmedia_dir of StreamInfo.dir, named as in SDP
+DIRECTIONS = {0: "inactive", 1: "sendonly", 2: "recvonly", 3: "sendrecv"}
+
+
+def time_ms(value):
+    """A PJSUA2 TimeVal in milliseconds."""
+    return int(value.sec) * 1000 + int(value.msec)
+
+
+def ssrc(value):
+    """streamSsrc() result: None when there is none yet."""
+    return None if value < 0 else int(value)
+
+
+def codec_setting(param):
+    """Packetization and features of the negotiated codec."""
+    info, setting = param.info, param.setting
+    frame_ms = int(info.frameLen) / max(int(info.frameLenDenum), 1)
+    return {
+        "ptime_ms": frame_ms * int(setting.frmPerPkt),
+        "vad": bool(setting.vad),
+        "plc": bool(setting.plc),
+        "cng": bool(setting.cng),
+    }
+
+
+def jitter_buffer(jbuf):
+    """Delay and frame counters of the receive jitter buffer."""
+    return {
+        "size_frames": int(jbuf.size),
+        "frame_size_bytes": int(jbuf.frameSize),
+        "prefetch": int(jbuf.prefetch),
+        "min_prefetch": int(jbuf.minPrefetch),
+        "max_prefetch": int(jbuf.maxPrefetch),
+        "burst": int(jbuf.burst),
+        "avg_burst": int(jbuf.avgBurst),
+        "min_delay_ms": int(jbuf.minDelayMsec),
+        "avg_delay_ms": int(jbuf.avgDelayMsec),
+        "max_delay_ms": int(jbuf.maxDelayMsec),
+        "dev_delay_ms": int(jbuf.devDelayMsec),
+        "lost": int(jbuf.lost),
+        "discarded": int(jbuf.discard),
+        "empty": int(jbuf.empty),
+    }
+
+
 def direction(stat):
     """RX is measured here. TX loss and jitter come from the peer's RTCP."""
     return {
@@ -27,6 +73,7 @@ def direction(stat):
         "duplicates": int(stat.dup),
         "reordered": int(stat.reorder),
         "jitter_ms": millis(stat.jitterUsec),
+        "loss_period_ms": millis(stat.lossPeriodUsec),  # gaps between losses
         "rtcp_updates": int(stat.updateCount),
     }
 

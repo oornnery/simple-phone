@@ -138,7 +138,7 @@ ffmpeg -i fala.mp3 -ar 8000 -ac 1 -c:a pcm_s16le reference.wav
 
 ## Resultados
 
-O resumo mostra o resultado, o status SIP final, o Call-ID, o tempo até o atendimento, o tempo conectado e o veredito do AMD. Abaixo vem uma linha da tabela por stream RTP e sentido: codec, endereço remoto, pacotes, perdas, jitter, RTT e MOS estimado.
+O resumo mostra o resultado, o status SIP final, o Call-ID, o tempo até o atendimento, o tempo conectado e o veredito do AMD. Abaixo vem uma linha da tabela por stream RTP e sentido: codec, endereço remoto, payload type, SSRC, pacotes, perdas, jitter, RTT e MOS estimado. Os DTMF recebidos vêm com a duração em ms (`?` quando desconhecida).
 
 | Resultado | Código de saída | Significado |
 |---|---|---|
@@ -160,7 +160,7 @@ Como ler os números:
 - O MOS é uma estimativa de rede: o modelo E (ITU-T G.107) aplicado a perda, jitter e RTT com parâmetros de G.711. Ele não analisa o áudio e tem teto perto de 4,4. Use-o para comparar rotas.
 - Um re-INVITE que recria um stream gera uma nova entrada (`stream 0.2`).
 
-O relatório JSON traz também os eventos SIP e de registro com horário UTC, os DTMF recebidos e os avisos. A senha nunca é gravada. Números e identificadores são, então revise antes de compartilhar.
+O relatório JSON traz também os eventos SIP e de registro com horário UTC, os DTMF recebidos e os avisos, além de todos os detalhes de stream listados na [API](api.pt-BR.md) (jitter buffer, IPDV, CNAME, endereços de origem). A senha nunca é gravada. Números e identificadores são, então revise antes de compartilhar.
 
 ## Quem atendeu (AMD)
 
