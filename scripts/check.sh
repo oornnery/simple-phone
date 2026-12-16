@@ -7,6 +7,11 @@ require_env
 "$PYTHON" -m ty check
 "$PYTHON" -m ty check --python-platform win32  # Windows-only stdlib gaps
 "$PYTHON" scripts/check_package.py --metadata
+# The agent skill ships copies of the API and CLI docs
+for doc in api cli; do
+    cmp -s "docs/$doc.md" "skills/simple-phone/references/$doc.md" \
+        || { echo "skills/simple-phone/references/$doc.md differs from docs/$doc.md: copy it" >&2; exit 1; }
+done
 for script in scripts/*.sh; do
     bash -n "$script"
 done
