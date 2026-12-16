@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.17
 
 - DTMF received carries its duration: `report.raw["dtmf_received"]` entries have `method` and `duration_ms` (from PJSUA's `onDtmfEvent`), and the command prints them. An RFC 4733 digit and a SIP INFO in flight together each get their own end.
 - Stream details in `report.raw["streams"]`: SSRC (ours and the far end's, read from the RTP sessions), the peer's RTCP CNAME, payload types (audio and telephone-event), SDP direction, ptime/VAD/PLC/CNG, RTCP addresses (SDP and real source), the whole jitter buffer, IPDV, unsmoothed jitter and loss periods. The command's stream table adds PT and SSRC.
