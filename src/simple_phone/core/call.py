@@ -70,6 +70,14 @@ def destroy_native(port):
         port.__swig_destroy__(port)
 
 
+def drop_player(player):
+    """Delete an AudioMediaPlayer, after unhooking its EOF callback (see
+    detachPlayerEof in packaging/pjsua2_extra.i). Unlink it first."""
+    if player is not None and player.thisown:
+        pj.detachPlayerEof(player.getPortId())
+        destroy_native(player)
+
+
 class StreamBuffer:
     """Audio waiting to be sent: written by Python (any thread), read by the
     media thread. Handed to the API instead of the port itself, so the native
@@ -441,6 +449,7 @@ class Call(pj.Call):
         """Change what the call transmits while it runs."""
         audio = self.audio()
         self.unlink(self.tx)
+        drop_player(self.player)
         self.tx, self.player = [], None
         self.config = replace(
             self.config, media=media, wav=wav or self.config.wav, wav_loop=loop
@@ -492,6 +501,7 @@ class Call(pj.Call):
             return
         self.unlink(self.links[::-1])
         self.tx, self.speaker = [], None
+        drop_player(self.player)
         self.player = None  # a new WAV, or none, starts from the beginning
         self.wire(self.getAudioMedia(-1))
 
@@ -566,6 +576,7 @@ class Call(pj.Call):
         player = self.plays.pop(token, None)
         if player is not None:
             self.unlink([link for link in self.links if link[0] is player])
+            drop_player(player)
 
     # -- received audio to Python --
 
@@ -610,6 +621,8 @@ class Call(pj.Call):
         self.unlink(self.links[::-1])
         for port in [self.tap_port, *self.streams_out]:
             destroy_native(port)
+        for player in [self.player, *self.plays.values()]:
+            drop_player(player)
         self.player = self.recorder = self.tap_port = self.sink = None
         self.tones, self.speaker, self.tx = None, None, []
         self.plays.clear()

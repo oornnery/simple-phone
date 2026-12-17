@@ -17,7 +17,7 @@ from ..events import PhoneEvents as P
 from ..models import Report
 from .account import Account
 from .call import Call, add_headers
-from .config import PRACK, SESSION_TIMER
+from .config import MAX_ACCOUNTS, MEDIA_PORTS_PER_CALL, PRACK, SESSION_TIMER
 from .profiles import ENDPOINT_FIELDS
 from .sip import dialog_state, parse_trace
 
@@ -212,6 +212,8 @@ class Endpoint:
             config.uaConfig.threadCnt = 0
             config.uaConfig.mainThreadOnly = True
             config.uaConfig.maxCalls = opt.max_calls
+            # conference bridge slots: each call can hold several ports
+            config.medConfig.maxMediaPorts = opt.max_calls * MEDIA_PORTS_PER_CALL + 16
             if opt.user_agent:
                 config.uaConfig.userAgent = opt.user_agent
             for server in opt.stun_servers:
@@ -395,6 +397,8 @@ class Endpoint:
             raise ValueError("account_id must be nonempty, without spaces")
         if opt.account_id in self.accounts:
             raise ValueError(f"Account already exists: {opt.account_id}")
+        if len(self.accounts) >= MAX_ACCOUNTS:
+            raise ValueError(f"At most {MAX_ACCOUNTS} accounts per process")
         shared = sorted(
             key
             for key in ENDPOINT_FIELDS

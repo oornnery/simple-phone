@@ -145,7 +145,7 @@ The rest of the API: [docs/api.md](docs/api.md). Examples that run on one machin
 - Tells who answered an outgoing call: a person, an IVR, voicemail or a network announcement.
 - Holds, transfers and conferences calls.
 - Subscribes to presence, BLF and voicemail (MWI). Sends OPTIONS, MESSAGE and real-time text.
-- Runs up to 64 calls in one process, paced by `Limits`.
+- Runs up to 128 calls and 64 accounts in one process, paced by `Limits`.
 - Speaks and transcribes with Piper and Whisper.
 
 ## Skill for AI agents

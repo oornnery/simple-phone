@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .core.config import MAX_CALLS
 from .core.config import Config as Settings
 
 __all__ = [
@@ -27,16 +28,16 @@ __all__ = [
 @dataclass(frozen=True)
 class Limits:
     """Like httpx.Limits, for the calls a phone dials. `max_calls`: dialed
-    calls at once (SIPp -l; the endpoint holds up to 64 calls in total);
+    calls at once (SIPp -l; the endpoint holds up to 128 calls in total);
     dial() waits for a slot. `calls_per_second`: new calls per second
-    (SIPp -r); None = unlimited. Incoming calls beyond 64 get 486."""
+    (SIPp -r); None = unlimited. Incoming calls beyond 128 get 486."""
 
     max_calls: int = 4
     calls_per_second: float | None = None
 
     def __post_init__(self):
-        if not 1 <= self.max_calls <= 64:
-            raise ValueError("max_calls must be between 1 and 64")
+        if not 1 <= self.max_calls <= MAX_CALLS:
+            raise ValueError(f"max_calls must be between 1 and {MAX_CALLS}")
         if self.calls_per_second is not None and self.calls_per_second <= 0:
             raise ValueError("calls_per_second must be positive")
 

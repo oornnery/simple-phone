@@ -247,7 +247,7 @@ Qualquer objeto com `async transcribe(pcm, rate)` serve de STT, e qualquer objet
 from simple_phone import pjsua2 as pj
 ```
 
-Este build aceita 64 chamadas por processo; o padrão do PJSIP é 4. Duas regras valem para qualquer código Python sobre PJSUA2:
+Este build aceita 128 chamadas e 64 contas por processo; os padrões do PJSIP são 4 e 8. Duas regras valem para qualquer código Python sobre PJSUA2:
 
 - Guarde `info = call.getInfo()` numa variável antes de percorrer `info.media`. Sem isso, os itens apontam para memória liberada.
 - Nenhum `Call`, `Account` ou `Buddy` pode viver depois de `libDestroy()`.

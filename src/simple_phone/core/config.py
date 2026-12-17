@@ -6,6 +6,9 @@ import math
 from dataclasses import dataclass
 
 MEDIA_MODES = ("silent", "echo", "wav", "mic")
+MAX_CALLS = 128  # PJSUA_MAX_CALLS in packaging/config_site.h
+MAX_ACCOUNTS = 64  # PJSUA_MAX_ACC
+MEDIA_PORTS_PER_CALL = 8  # call, stream, tap, sink, player, recorder, tones, play
 DTMF_DIGITS = set("0123456789*#ABCD")
 PRACK = ("off", "mandatory", "optional")  # in PJSUA_100REL_* order
 SESSION_TIMER = ("off", "optional", "required", "always")  # PJSUA_SIP_TIMER_*
@@ -18,7 +21,7 @@ CHOICES = {
     "hold_type": ("rfc3264", "rfc2543"),
 }
 RANGES = {  # rtp_port: room for the 100 RTP ports above it
-    "max_calls": (1, 64),
+    "max_calls": (1, MAX_CALLS),
     "port": (1, 65535),
     "local_port": (0, 65535),
     "rtp_port": (1024, 65434),

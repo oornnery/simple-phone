@@ -24,6 +24,7 @@ from itertools import count
 from uuid import uuid4
 
 from .call import Call
+from .core.config import MAX_CALLS
 from .core.engine import Engine
 from .core.profiles import derive_account, load_account, load_profile
 from .events import CallEvents, PhoneEvents
@@ -66,9 +67,9 @@ class AsyncPhone(PhoneEvents):
         self.stt, self.tts = stt, tts  # for call.listen() / call.say()
         self.limits = limits or Limits()
         self.timeouts = timeouts or Timeouts()
-        # The endpoint takes up to 64 calls (the compiled limit); Limits only
-        # paces the calls this phone dials.
-        self.settings = replace(settings, max_calls=64)
+        # The endpoint takes up to MAX_CALLS calls (the compiled limit);
+        # Limits only paces the calls this phone dials.
+        self.settings = replace(settings, max_calls=MAX_CALLS)
         self.password = password  # Digest; the login is Settings.auth_user
         self.registered = False
         self.reg = None  # last REGISTER status, e.g. "200 OK"

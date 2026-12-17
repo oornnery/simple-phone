@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Higher native limits: 128 calls (was 64), 64 accounts (was 8), 128 players and recorders, 1024 buddies (BLF and presence) and 1024 sockets. `Settings.max_calls` and `Limits.max_calls` go up to 128.
+- The conference bridge is sized from `max_calls` (8 slots a call): a phone with many calls that send a WAV, record and run AMD no longer runs out of its 254 default slots.
+- A 65th account fails with "At most 64 accounts per process" instead of a PJSIP error.
+- Fixed a crash (segmentation fault) when calls that send a WAV hang up: PJSUA2's `AudioMediaPlayer` leaves its end-of-file callback on the WAV port, which the bridge destroys later, so a loop reaching its end just then called a deleted player. Players now unhook it before they go (`detachPlayerEof` in `packaging/pjsua2_extra.i`). Seen with 60 calls looping a WAV and running AMD, hung up together.
+
 ## 0.1.20
 
 The 0.1.19 changes, which were tagged but never published: a test waited a fixed 20 s for RTCP-XR, which PJSIP may send later. It now waits for the reports.

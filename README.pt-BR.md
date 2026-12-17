@@ -145,7 +145,7 @@ O resto da API: [docs/api.pt-BR.md](docs/api.pt-BR.md). Exemplos que rodam numa 
 - Diz quem atendeu uma chamada feita: uma pessoa, uma URA, a caixa postal ou um anúncio da rede.
 - Põe em espera, transfere e junta chamadas em conferência.
 - Assina presença, BLF e caixa postal (MWI). Envia OPTIONS, MESSAGE e texto em tempo real.
-- Roda até 64 chamadas num processo, no ritmo definido por `Limits`.
+- Roda até 128 chamadas e 64 contas num processo, no ritmo definido por `Limits`.
 - Fala e transcreve com Piper e Whisper.
 
 ## Skill para agentes de IA

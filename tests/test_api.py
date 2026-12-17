@@ -537,6 +537,25 @@ class LimitsTest(unittest.IsolatedAsyncioTestCase):
             await second.hangup()
             self.assertGreaterEqual(time.monotonic() - started, 0.2)  # 5 per second
 
+    async def test_64_accounts_and_80_call_legs(self):
+        limits = Limits(max_calls=128)
+        async with AsyncPhone(local("1001", "a", 20000), limits=limits) as phone:
+            accounts = [phone]
+            for i in range(1, 64):  # RTP ranges 200 apart: 20000 to 32600
+                accounts.append(
+                    await phone.account(user=f"{2000 + i}", account_id=f"n{i}")
+                )
+            with self.assertRaisesRegex(ValueError, "At most 64 accounts"):
+                await phone.account(user="2999", account_id="one-too-many")
+
+            callee = accounts[1]
+            callee.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+            # 40 calls with both ends here: 80 calls on one endpoint
+            calls = await asyncio.gather(*(phone.dial(callee.uri) for _ in range(40)))
+            await asyncio.gather(*(c.answered(timeout=15) for c in calls))
+            self.assertEqual({c.state for c in calls}, {"CONFIRMED"})
+            await asyncio.gather(*(c.hangup() for c in calls))
+
 
 class SyncPhoneTest(unittest.TestCase):
     def test_same_api_without_await(self):
