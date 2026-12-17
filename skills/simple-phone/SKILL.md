@@ -131,6 +131,11 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 | `codec` | `auto`, or a list such as `PCMA,PCMU` |
 | `amd` | Classify who answered outgoing calls (on by default) |
 | `stun_servers`, `public_address`, `ice`, `srtp` | NAT and media security |
+| `user_agent` | `User-Agent` header on every request; none by default |
+| `display_name`, `register_expires`, `register_headers` | Caller name; REGISTER `Expires`; headers on REGISTER only |
+| `rx_drop_pct`, `tx_drop_pct` | Simulated RTP loss, to test MOS and jitter buffers on localhost |
+| `ptime`, `vad`, `hold_type`, `rtcp_mux`, `rtcp_xr`, `qos` | Trunk compatibility; `rtcp_xr` adds `xr`/`peer_xr` to `streams` |
+| `sip_t1_ms`, `sip_timeout_ms` | SIP timers: a short timeout makes a dead target fail fast with 408 |
 
 ## Media, DTMF and quality
 

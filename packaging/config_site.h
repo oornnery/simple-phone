@@ -6,3 +6,5 @@
 /* RTCP statistics read by Call reports (StreamStat.rtcp): */
 #define PJMEDIA_RTCP_STAT_HAS_IPDV        1  /* upstream default: 0 */
 #define PJMEDIA_RTCP_STAT_HAS_RAW_JITTER  1  /* upstream default: 0 */
+/* RTCP-XR (RFC 3611), off per call until Settings.rtcp_xr turns it on: */
+#define PJMEDIA_HAS_RTCP_XR               1  /* upstream default: 0 */

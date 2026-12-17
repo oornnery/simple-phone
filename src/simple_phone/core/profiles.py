@@ -23,6 +23,18 @@ ENDPOINT_FIELDS = {
     "log_level",
     "stats_interval",
     "compact_headers",
+    "user_agent",
+    "qos",
+    "ptime",
+    "vad",
+    "jb_init_ms",
+    "jb_max_ms",
+    "rx_drop_pct",
+    "tx_drop_pct",
+    "sip_t1_ms",
+    "sip_t2_ms",
+    "sip_t4_ms",
+    "sip_timeout_ms",
 }
 
 

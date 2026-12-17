@@ -22,6 +22,7 @@ from .metrics import (
     ssrc,
     time_ms,
     utc_now,
+    xr,
 )
 
 TAP_RATE = 8000  # received audio handed to Python: 16-bit mono, 20 ms frames
@@ -127,15 +128,15 @@ class StreamPort(pj.AudioMediaPort):
             pass
 
 
-def add_headers(tx_option, lines):
-    """'Name: value' lines into a SipTxOption."""
+def add_headers(vector, lines):
+    """'Name: value' lines into a SipHeaderVector."""
     for line in lines:
         name, sep, value = line.partition(":")
         if not sep or not name.strip() or "\n" in line or "\r" in line:
             raise ValueError("Header must be 'Name: value' without newlines")
         header = pj.SipHeader()
         header.hName, header.hValue = name.strip(), value.strip()
-        tx_option.headers.append(header)
+        vector.append(header)
 
 
 def call_op(code=0, defaults=False):
@@ -711,7 +712,7 @@ class Call(pj.Call):
         Transaction events of its responses."""
         params = pj.CallSendRequestParam()
         params.method = method.upper()
-        add_headers(params.txOption, headers)
+        add_headers(params.txOption.headers, headers)
         if body:
             params.txOption.contentType = content_type or "text/plain"
             params.txOption.msgBody = body
@@ -784,6 +785,8 @@ class Call(pj.Call):
             "rx_raw_jitter_ms": millis(stat.rxRawJitterUsec),
             "rtt_ms": rtt,
             "jitter_buffer": jitter_buffer(jbuf),
+            "xr": xr(pj.streamXr(native, False)),  # what we measured and sent
+            "peer_xr": xr(pj.streamXr(native, True)),  # what the far end reported
             "mos_estimated": estimate_mos(rx, rtt)
             if info.codecName.upper() in ("PCMA", "PCMU")
             else None,

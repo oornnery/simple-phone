@@ -104,6 +104,7 @@ def parse_args(argv=None):
         const=True,
         help="send header names in compact form (i:, f:, t:, v:...)",
     )
+    add("--user-agent", help="User-Agent header on every request (default: none)")
     add(
         "--set",
         dest="extra",

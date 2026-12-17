@@ -16,6 +16,7 @@ from simple_phone import (
     Phone,
     PhoneError,
     PoolTimeout,
+    RegistrationFailed,
     Settings,
     Timeouts,
     WaitTimeout,
@@ -552,9 +553,10 @@ class SyncPhoneTest(unittest.TestCase):
             self.assertTrue(call.report.answered)
 
 
-class CompactHeadersTest(unittest.IsolatedAsyncioTestCase):
-    async def invite_head(self, **settings):
-        """The INVITE the phone sends, as text, with these settings."""
+class SipSettingsTest(unittest.IsolatedAsyncioTestCase):
+    async def invite_head(self, talk=None, **settings):
+        """The INVITE the phone sends, as text, with these settings. `talk`
+        runs during the call; then every INVITE sent is returned, in a list."""
         async with AsyncPhone(replace(local("1001", "a", 46000), **settings)) as phone:
             other = await phone.account(user="1002")
 
@@ -563,12 +565,15 @@ class CompactHeadersTest(unittest.IsolatedAsyncioTestCase):
                 await event.call.answer()
 
             async with phone.call(other.uri) as call:
-                pass
-        invite = next(
-            m for m in call.trace if m.direction == "TX" and m.method == "INVITE"
-        )
+                if talk:
+                    await talk(call)
+        invites = [
+            m.raw.replace("\r\n", "\n")
+            for m in call.trace
+            if m.direction == "TX" and m.method == "INVITE"
+        ]
         self.assertEqual(call.state, "DISCONNECTED")
-        return invite.raw.replace("\r\n", "\n")
+        return invites if talk else invites[0]
 
     async def test_compact_form_is_sent_only_when_asked(self):
         compact = await self.invite_head(compact_headers=True)
@@ -576,6 +581,81 @@ class CompactHeadersTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("\nCall-ID:", compact)
         full = await self.invite_head()  # the setting does not leak to the next phone
         self.assertIn("\nCall-ID:", full)
+
+    async def test_user_agent_header(self):
+        self.assertIn(
+            "\nUser-Agent: trunk-test/1.0\n",
+            await self.invite_head(user_agent="trunk-test/1.0"),
+        )
+        self.assertNotIn("User-Agent", await self.invite_head())  # PJSUA2 sends none
+
+    async def test_display_name_session_expires_and_rtcp_mux(self):
+        invite = await self.invite_head(
+            display_name='Ana "QA"',
+            session_timer="always",
+            session_expires=600,
+            rtcp_mux=True,
+            qos=True,  # DSCP marks only: the call works the same
+        )
+        self.assertIn('\nFrom: "Ana \\"QA\\"" <sip:1001@127.0.0.1>', invite)
+        self.assertRegex(invite, r"\nSession-Expires: 600\b")
+        self.assertIn("\na=rtcp-mux", invite)
+
+    async def test_rfc2543_hold_sends_a_null_address(self):
+        async def hold(call):
+            await call.hold()
+
+        _, reinvite = await self.invite_head(hold, hold_type="rfc2543")
+        self.assertIn("\nc=IN IP4 0.0.0.0", reinvite)
+
+    async def test_register_settings(self):
+        registrar = SlowPeer()
+        self.addCleanup(registrar.sock.close)
+        settings = replace(
+            local("1001", "a", 46000),
+            port=int(registrar.uri.rsplit(":", 1)[1]),
+            register=True,
+            register_expires=60,
+            register_retry=0,
+            register_headers=("X-Test: yes",),
+            keepalive=0,
+            contact_rewrite=False,
+            via_rewrite=False,
+        )
+        entering = asyncio.ensure_future(AsyncPhone(settings).__aenter__())
+        request = await registrar.receive()
+        registrar.answer(request, 403)
+        with self.assertRaises(RegistrationFailed):
+            await entering
+        lines = request[0]
+        self.assertEqual(lines[0].split()[0], "REGISTER")
+        self.assertIn("Expires: 60", lines)
+        self.assertIn("X-Test: yes", lines)
+
+    async def test_sip_timers_shorten_the_timeout(self):
+        silent = SlowPeer()  # never answers
+        self.addCleanup(silent.sock.close)
+        fast = replace(local("1001", "a", 46000), sip_t1_ms=100, sip_timeout_ms=1000)
+        async with AsyncPhone(fast) as phone:
+            start = time.monotonic()
+            response = await phone.options(silent.uri)
+        self.assertEqual(response.code, 408)
+        self.assertLess(time.monotonic() - start, 3)  # 32 s with the defaults
+
+    async def test_ptime_simulated_loss_and_rtcp_xr(self):
+        async def talk(call):
+            await asyncio.sleep(20)  # PJSIP sends its first XR 10 to 18 s in
+            self.report = call
+
+        await self.invite_head(
+            talk, ptime=30, tx_drop_pct=30, rtcp_xr=True, jb_init_ms=60, jb_max_ms=300
+        )
+        stream = self.report.report.raw["streams"][-1]
+        self.assertEqual(stream["ptime_ms"], 30)
+        self.assertGreater(stream["rx"]["lost_packets"], 0)  # the far end drops 30% too
+        self.assertIsNotNone(stream["xr"])
+        self.assertIsNotNone(stream["peer_xr"])
+        self.assertGreater(stream["xr"]["loss_pct"], 0)
 
 
 if __name__ == "__main__":

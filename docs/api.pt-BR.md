@@ -43,6 +43,18 @@ As configurações mais usadas:
 | `text`, `mwi` | Oferece texto em tempo real; assina o estado da caixa postal | `False` |
 | `follow_redirects`, `accept_transfers` | Segue um 3xx; aceita um REFER | `False`, `True` |
 | `compact_headers` | Envia os nomes de header na forma compacta (`i:`, `f:`, `v:`...). Vale para todas as contas do processo | `False` |
+| `user_agent` | Header `User-Agent` em toda requisição (REGISTER, INVITE...). Vale para todas as contas do processo | nenhum: o PJSUA2 não envia `User-Agent` |
+| `display_name` | Nome no `From` e no `Contact`: `"Nome" <sip:...>` | nenhum |
+| `register_expires`, `register_retry`, `register_headers` | `Expires` pedido no REGISTER; segundos até tentar de novo um que falhou (0: nunca); headers acrescentados só ao REGISTER | 300, 300, nenhum |
+| `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite` | Keep-alive UDP para o registrar, em segundos (0: desligado); reescreve Contact, Via e o endereço do SDP com o que o registrar viu. Desligue as reescritas para ver o que um SBC faz sem elas | 15, `True`, `True`, `False` |
+| `session_expires` | `Session-Expires` em segundos, com `session_timer` ligado: 0 ou pelo menos 90 | 0 (os 1800 do PJSUA) |
+| `hold_type` | `rfc3264` (`a=sendonly`) ou `rfc2543` (`c=0.0.0.0`, para PBX antigos) | `rfc3264` |
+| `rtcp_mux`, `rtcp_xr` | RTP e RTCP na mesma porta (RFC 5761); envia métricas VoIP RTCP-XR (RFC 3611), lidas de volta em `streams` | `False` |
+| `qos` | Marcas DSCP: SIP como sinalização (CS3), RTP como voz (EF). Vale para o processo todo | `False` |
+| `ptime`, `vad` | Milissegundos de áudio por pacote RTP (0: os 20 do codec); supressão de silêncio. Vale para o processo todo | 0, `False` |
+| `jb_init_ms`, `jb_max_ms` | Atraso inicial e máximo do jitter buffer (-1: o do PJSUA). Vale para o processo todo | -1 |
+| `rx_drop_pct`, `tx_drop_pct` | Descarta essa porcentagem do RTP recebido ou enviado: perda de pacotes sem `netem`. Vale para o processo todo | 0 |
+| `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms` | Timers de transação SIP (RFC 3261) e a espera até uma requisição falhar com 408. Valem para o processo todo | 500, 4000, 5000, 32000 |
 
 `await phone.account(user="1002", password=...)` adiciona outra conta no mesmo endpoint. Ela herda as configurações deste telefone, menos as que você passar, divide a porta SIP e usa portas RTP 200 acima da última conta. Também aceita o caminho de um perfil JSON ou TOML ou um `Settings`. Com `register=False`, duas contas ligam uma para a outra em `phone.uri`, sem servidor.
 
@@ -202,6 +214,7 @@ O `report.raw` guarda o resto. `dtmf_received` lista cada dígito com `method` e
 | `rx`, `tx` | Pacotes, perdas, duplicados, fora de ordem, jitter, `loss_period_ms` (mín/médio/máx/último) |
 | `rx_ipdv_ms`, `rx_raw_jitter_ms`, `rtt_ms` | Variação de atraso entre pacotes, jitter sem suavização, ida e volta do RTCP |
 | `jitter_buffer` | Atraso (`min`/`avg`/`max`/`dev_delay_ms`), prefetch, burst e quadros `lost`, `discarded`, `empty` |
+| `xr`, `peer_xr` | Com `rtcp_xr`: as métricas VoIP RTCP-XR que medimos e enviamos, e as que o outro lado reportou sobre o nosso áudio (`loss_pct`, `discard_pct`, densidade de burst e gap, `rtt_ms`, `end_system_delay_ms`, jitter buffer, e fator R e MOS quando quem envia os preenche). `None` antes do primeiro relatório, que o PJSIP envia entre 10 e 18 s depois do início da chamada |
 
 Áudio de teste, em PCM 16 bits mono a 8 kHz. `noise()` é tão alto quanto a fala, mas não tem tom, então o AMD e o `listen()` o tomam por alguém falando:
 

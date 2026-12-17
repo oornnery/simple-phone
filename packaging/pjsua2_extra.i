@@ -38,3 +38,43 @@ long long streamSsrc(long long stream, bool peer)
     return (long long)pj_ntohl(info.tx_rtp->out_hdr.ssrc);
 }
 %}
+
+%inline %{
+// SIP transaction timers (RFC 3261 T1, T2, T4) and the transaction timeout
+// (timer B/F/D), in ms. Process-wide in PJSIP, like setCompactForm.
+void setSipTimers(unsigned t1, unsigned t2, unsigned t4, unsigned timeout)
+{
+    pjsip_tsx_set_timers(t1, t2, t4, timeout);
+}
+%}
+
+%inline %{
+// RTCP-XR VoIP metrics (RFC 3611) of an audio stream: what we measured
+// (rx, sent to the far end) or, with peer, what the far end reported about
+// our audio. Empty when XR is off or no report exists yet. The order is the
+// one of XR_FIELDS in simple_phone/core/metrics.py.
+pj::IntVector streamXr(long long stream, bool peer)
+{
+    pj::IntVector out;
+#if defined(PJMEDIA_HAS_RTCP_XR) && PJMEDIA_HAS_RTCP_XR != 0
+    pjmedia_rtcp_xr_stat stat;
+    if (!stream || pjmedia_stream_get_stat_xr(
+            (pjmedia_stream *)(intptr_t)stream, &stat) != PJ_SUCCESS)
+        return out;
+    const pjmedia_rtcp_xr_stream_stat &dir = peer ? stat.tx : stat.rx;
+    if (dir.voip_mtc.update.sec == 0 && dir.voip_mtc.update.msec == 0)
+        return out;
+    const int values[] = {
+        dir.voip_mtc.loss_rate, dir.voip_mtc.discard_rate,
+        dir.voip_mtc.burst_den, dir.voip_mtc.gap_den,
+        dir.voip_mtc.burst_dur, dir.voip_mtc.gap_dur,
+        dir.voip_mtc.rnd_trip_delay, dir.voip_mtc.end_sys_delay,
+        dir.voip_mtc.signal_lvl, dir.voip_mtc.noise_lvl, dir.voip_mtc.rerl,
+        dir.voip_mtc.r_factor, dir.voip_mtc.mos_lq, dir.voip_mtc.mos_cq,
+        dir.voip_mtc.jb_nom, dir.voip_mtc.jb_max, dir.voip_mtc.jb_abs_max,
+    };
+    out.assign(values, values + sizeof(values) / sizeof(values[0]));
+#endif
+    return out;
+}
+%}

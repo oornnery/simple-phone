@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- More `Settings`, each passed to PJSUA2 as is; without them nothing changes on the wire:
+  - `display_name`: `"Name" <sip:...>` in From and Contact.
+  - `register_expires`, `register_retry`, `register_headers`: REGISTER's `Expires`, the wait before retrying a failed one, and headers on REGISTER only.
+  - `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`: NAT handling, to see what a SBC does without PJSUA's rewrites.
+  - `session_expires` (with `session_timer`), `hold_type` (`rfc2543` holds with `c=0.0.0.0`), `rtcp_mux`, `qos` (DSCP marks).
+  - Process-wide media tuning: `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, and `rx_drop_pct`/`tx_drop_pct` to simulate packet loss without `netem`.
+  - SIP timers `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms` and `sip_timeout_ms`: a dead target fails with 408 as soon as you want.
+- `rtcp_xr`: RTCP-XR VoIP metrics (RFC 3611). The native build now includes XR, and each stream reports `xr` (what we measured) and `peer_xr` (what the far end reported).
+- `Settings.user_agent` (`--user-agent`): the `User-Agent` header on every request, REGISTER and INVITE included. Without it there is none: PJSUA2, unlike PJSUA, sends no `User-Agent` by default. It is shared by all accounts of the process, like `compact_headers`.
+
 ## 0.1.18
 
 - Profiles can be TOML (`.toml`), which takes comments; `examples/accounts/pbx-full.toml` is `pbx-full.json` in TOML. JSON still works.

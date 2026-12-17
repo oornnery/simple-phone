@@ -63,6 +63,32 @@ def jitter_buffer(jbuf):
     }
 
 
+# The order of streamXr() in packaging/pjsua2_extra.i (RFC 3611 VoIP metrics)
+XR_FIELDS = (
+    "loss_pct", "discard_pct", "burst_density_pct", "gap_density_pct",
+    "burst_ms", "gap_ms", "rtt_ms", "end_system_delay_ms",
+    "signal_dbm", "noise_dbm", "rerl_db", "r_factor", "mos_lq", "mos_cq",
+    "jb_nominal_ms", "jb_max_ms", "jb_abs_max_ms",
+)  # fmt: skip
+XR_UNAVAILABLE = 127  # RFC 3611 for levels, R factors and MOS
+
+
+def xr(values):
+    """RTCP-XR VoIP metrics, or None without a report. Rates come as 1/256."""
+    if not values:
+        return None
+    raw = dict(zip(XR_FIELDS, (int(v) for v in values), strict=True))
+    out: dict[str, float | None] = dict(raw)
+    for name in XR_FIELDS[:4]:
+        out[name] = round(raw[name] * 100 / 256, 1)
+    for name in ("signal_dbm", "noise_dbm", "rerl_db", "r_factor", "mos_lq", "mos_cq"):
+        if raw[name] == XR_UNAVAILABLE:
+            out[name] = None
+        elif name.startswith("mos"):
+            out[name] = raw[name] / 10
+    return out
+
+
 def direction(stat):
     """RX is measured here. TX loss and jitter come from the peer's RTCP."""
     return {

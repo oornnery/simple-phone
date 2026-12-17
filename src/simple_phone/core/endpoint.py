@@ -212,19 +212,32 @@ class Endpoint:
             config.uaConfig.threadCnt = 0
             config.uaConfig.mainThreadOnly = True
             config.uaConfig.maxCalls = opt.max_calls
+            if opt.user_agent:
+                config.uaConfig.userAgent = opt.user_agent
             for server in opt.stun_servers:
                 config.uaConfig.stunServer.append(server)
             config.logConfig.writer = self.writer
             config.logConfig.level = config.logConfig.consoleLevel = max(
                 opt.log_level, 4
             )
-            config.medConfig.noVad = True
+            config.medConfig.noVad = not opt.vad
+            config.medConfig.ptime = opt.ptime
+            config.medConfig.jbInit = opt.jb_init_ms
+            config.medConfig.jbMax = opt.jb_max_ms
+            config.medConfig.rxDropPct = opt.rx_drop_pct
+            config.medConfig.txDropPct = opt.tx_drop_pct
             config.medConfig.ecTailLen = opt.ec_tail
             self.lib.libInit(config)
+            # process-wide too: always set, so none leaks to the next phone
+            pj.setSipTimers(
+                opt.sip_t1_ms, opt.sip_t2_ms, opt.sip_t4_ms, opt.sip_timeout_ms
+            )
             transport = pj.TransportConfig()
             transport.port = opt.local_port
             transport.boundAddress = opt.bind_address
             transport.publicAddress = opt.public_address
+            if opt.qos:
+                transport.qosType = pj.PJ_QOS_TYPE_SIGNALLING
             if opt.transport == "tls":
                 transport.tlsConfig.CaListFile = opt.tls_ca_file
                 transport.tlsConfig.verifyServer = opt.tls_verify
@@ -400,11 +413,21 @@ class Endpoint:
     def account_config(self, opt, password):
         config = pj.AccountConfig()
         config.idUri = f"sip:{opt.user}@{opt.domain}"
+        if opt.display_name:
+            name = opt.display_name.replace("\\", "\\\\").replace('"', '\\"')
+            config.idUri = f'"{name}" <{config.idUri}>'
         config.regConfig.registrarUri = (
             f"sip:{opt.server}:{opt.port};transport={opt.transport}"
         )
         config.regConfig.registerOnAdd = opt.register and opt.auto_register
         config.regConfig.disableRegOnModify = not (opt.register and opt.auto_register)
+        config.regConfig.timeoutSec = opt.register_expires
+        config.regConfig.retryIntervalSec = opt.register_retry
+        add_headers(config.regConfig.headers, opt.register_headers)
+        config.natConfig.udpKaIntervalSec = opt.keepalive
+        config.natConfig.contactRewriteUse = int(opt.contact_rewrite)
+        config.natConfig.viaRewriteUse = int(opt.via_rewrite)
+        config.natConfig.sdpNatRewriteUse = int(opt.sdp_nat_rewrite)
         config.sipConfig.transportId = self.transport_id
         if password is not None:
             config.sipConfig.authCreds.append(
@@ -415,6 +438,10 @@ class Endpoint:
         config.mediaConfig.transportConfig.port = opt.rtp_port
         config.mediaConfig.transportConfig.portRange = 100
         config.mediaConfig.transportConfig.publicAddress = opt.public_address
+        if opt.qos:
+            config.mediaConfig.transportConfig.qosType = pj.PJ_QOS_TYPE_VOICE
+        config.mediaConfig.rtcpMuxEnabled = opt.rtcp_mux
+        config.mediaConfig.rtcpXrEnabled = opt.rtcp_xr
         config.natConfig.iceEnabled = opt.ice
         config.natConfig.turnEnabled = bool(opt.turn_server)
         config.natConfig.turnServer = opt.turn_server
@@ -423,6 +450,12 @@ class Endpoint:
         config.mediaConfig.srtpUse = getattr(pj, f"PJMEDIA_SRTP_{opt.srtp.upper()}")
         config.callConfig.prackUse = PRACK.index(opt.prack)
         config.callConfig.timerUse = SESSION_TIMER.index(opt.session_timer)
+        if opt.session_expires:
+            config.callConfig.timerSessExpiresSec = opt.session_expires
+            config.callConfig.timerMinSESec = 90
+        config.callConfig.holdType = getattr(
+            pj, f"PJSUA_CALL_HOLD_TYPE_{opt.hold_type.upper()}"
+        )
         config.mwiConfig.enabled = opt.mwi
         # Keep the stack's secure-signaling policy for SDES keys.
         return config
@@ -461,7 +494,7 @@ class Endpoint:
         self.setup_audio(account.config)
         call = Call(account, self, ref=ref)
         params = call.media_op()
-        add_headers(params.txOption, headers)
+        add_headers(params.txOption.headers, headers)
         self.calls[call.ref] = call
         self.dialing = call.ref
         try:
@@ -495,7 +528,7 @@ class Endpoint:
         pj.setRequestToken(params, request_id)
         params.method = method.upper()
         params.txOption.targetUri = self.verified_uri(account.config.uri(target))
-        add_headers(params.txOption, headers)
+        add_headers(params.txOption.headers, headers)
         if body:
             params.txOption.contentType = content_type or "text/plain"
             params.txOption.msgBody = body

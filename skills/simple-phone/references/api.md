@@ -43,6 +43,18 @@ The most used settings:
 | `text`, `mwi` | Offer real-time text; subscribe to voicemail status | `False` |
 | `follow_redirects`, `accept_transfers` | Follow a 3xx; accept a REFER | `False`, `True` |
 | `compact_headers` | Send header names in compact form (`i:`, `f:`, `v:`...). Applies to every account of the process | `False` |
+| `user_agent` | `User-Agent` header on every request (REGISTER, INVITE...). Applies to every account of the process | none: PJSUA2 sends no `User-Agent` |
+| `display_name` | Name in `From` and `Contact`: `"Name" <sip:...>` | none |
+| `register_expires`, `register_retry`, `register_headers` | `Expires` asked in REGISTER; seconds before retrying a failed one (0: never); headers added to REGISTER only | 300, 300, none |
+| `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite` | UDP keep-alive to the registrar in seconds (0: off); rewrite Contact, Via and the SDP address to the one the registrar saw. Turn the rewrites off to see what a SBC does without them | 15, `True`, `True`, `False` |
+| `session_expires` | `Session-Expires` in seconds, with `session_timer` on: 0 or at least 90 | 0 (PJSUA's 1800) |
+| `hold_type` | `rfc3264` (`a=sendonly`) or `rfc2543` (`c=0.0.0.0`, for old PBXs) | `rfc3264` |
+| `rtcp_mux`, `rtcp_xr` | RTP and RTCP on one port (RFC 5761); send RTCP-XR VoIP metrics (RFC 3611), read back in `streams` | `False` |
+| `qos` | DSCP marks: SIP as signalling (CS3), RTP as voice (EF). Process-wide | `False` |
+| `ptime`, `vad` | Milliseconds of audio per RTP packet (0: the codec's 20); silence suppression. Process-wide | 0, `False` |
+| `jb_init_ms`, `jb_max_ms` | Jitter buffer initial and maximum delay (-1: PJSUA's). Process-wide | -1 |
+| `rx_drop_pct`, `tx_drop_pct` | Drop this percentage of received or sent RTP: packet loss without `netem`. Process-wide | 0 |
+| `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms` | SIP transaction timers (RFC 3261) and the wait before a request fails with 408. Process-wide | 500, 4000, 5000, 32000 |
 
 `await phone.account(user="1002", password=...)` adds another account on the same endpoint. It keeps this phone's settings except the ones you pass, shares the SIP port, and takes RTP ports 200 above the last account. It also takes a JSON or TOML profile path or a `Settings`. With `register=False`, two accounts can call each other at `phone.uri`, with no server.
 
@@ -202,6 +214,7 @@ async for stats in call.stats():  # RTP statistics, once a second
 | `rx`, `tx` | Packets, loss, duplicates, reordering, jitter, `loss_period_ms` (min/mean/max/last) |
 | `rx_ipdv_ms`, `rx_raw_jitter_ms`, `rtt_ms` | Delay variation between packets, unsmoothed jitter, RTCP round trip |
 | `jitter_buffer` | Delay (`min`/`avg`/`max`/`dev_delay_ms`), prefetch, burst, and frames `lost`, `discarded`, `empty` |
+| `xr`, `peer_xr` | With `rtcp_xr`: the RTCP-XR VoIP metrics we measured and sent, and those the far end reported about our audio (`loss_pct`, `discard_pct`, burst and gap density, `rtt_ms`, `end_system_delay_ms`, jitter buffer, and R factor and MOS when the sender fills them). `None` before the first report, which PJSIP sends 10 to 18 s into the call |
 
 Test audio, as 16-bit mono PCM at 8 kHz. `noise()` is as loud as speech but has no pitch, so the AMD and `listen()` take it for someone talking:
 
