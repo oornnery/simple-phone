@@ -152,14 +152,14 @@ O resto da API: [docs/api.pt-BR.md](docs/api.pt-BR.md). Exemplos que rodam numa 
 
 [skills/simple-phone/](skills/simple-phone/SKILL.md) é uma [Agent Skill](https://agentskills.io): ensina um agente, como o Claude Code, a escrever código e comandos com o simple-phone, com a referência da API e do comando e as armadilhas de chamadas reais. O agente a carrega sozinho quando a tarefa fala de SIP, VoIP, PBX, tronco ou chamadas.
 
-No Claude Code, para o seu usuário (todos os projetos):
+Instale com o [`skills`](https://github.com/vercel-labs/skills), que a encontra neste repositório e a liga aos agentes que você escolher (Claude Code, Codex, Cursor e outros):
 
 ```bash
-git clone --depth 1 https://github.com/oornnery/simple-phone /tmp/simple-phone
-mkdir -p ~/.claude/skills && cp -r /tmp/simple-phone/skills/simple-phone ~/.claude/skills/
+npx skills add oornnery/simple-phone        # este projeto
+npx skills add oornnery/simple-phone -g     # seu usuário: todos os projetos
 ```
 
-Ou só em um projeto: copie a pasta para `.claude/skills/simple-phone/` dentro dele. No app do Claude, compacte a pasta `simple-phone` em um zip e envie o zip onde você gerencia as skills. Outros agentes que leem Agent Skills usam a mesma pasta; veja onde cada um procura as skills.
+`-a claude-code` escolhe o agente sem perguntar. Sem Node, copie a pasta você mesmo: `skills/simple-phone/` vai para `~/.claude/skills/` (todos os projetos) ou para `.claude/skills/` em um projeto. No app do Claude, compacte a pasta `simple-phone` em um zip e envie o zip onde você gerencia as skills.
 
 A skill escreve código para a biblioteca, então instale-a também (`pip install simple-phone`) onde esse código vai rodar.
 
