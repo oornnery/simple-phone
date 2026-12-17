@@ -21,6 +21,7 @@ from simple_phone import (
     Timeouts,
     WaitTimeout,
 )
+from simple_phone.core.call import Call as Native
 from simple_phone.media import noise, save_wav, silence
 
 
@@ -644,7 +645,13 @@ class SipSettingsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_ptime_simulated_loss_and_rtcp_xr(self):
         async def talk(call):
-            await asyncio.sleep(20)  # PJSIP sends its first XR 10 to 18 s in
+            # XR rides on an RTCP report after a random 5 to 13 s: the first
+            # one comes 10 to 25 s in. Wait for both ends' reports.
+            for _ in range(45):
+                await asyncio.sleep(1)
+                streams = (await call._do(Native.report))["streams"]
+                if streams and streams[-1]["xr"] and streams[-1]["peer_xr"]:
+                    break
             self.report = call
 
         await self.invite_head(
