@@ -1,5 +1,12 @@
 # simple-phone
 
+[![PyPI](https://img.shields.io/pypi/v/simple-phone)](https://pypi.org/project/simple-phone/)
+[![Python](https://img.shields.io/pypi/pyversions/simple-phone)](https://pypi.org/project/simple-phone/)
+[![Downloads](https://img.shields.io/pypi/dm/simple-phone)](https://pypistats.org/packages/simple-phone)
+[![CI](https://github.com/oornnery/simple-phone/actions/workflows/ci.yml/badge.svg)](https://github.com/oornnery/simple-phone/actions/workflows/ci.yml)
+[![Release](https://github.com/oornnery/simple-phone/actions/workflows/release.yml/badge.svg)](https://github.com/oornnery/simple-phone/actions/workflows/release.yml)
+[![License](https://img.shields.io/pypi/l/simple-phone)](https://github.com/oornnery/simple-phone/blob/main/LICENSE)
+
 *[English](README.md)*
 
 Telefone SIP para testar chamadas, como comando e como biblioteca Python. O PJSIP 2.17 já vem compilado dentro do wheel, então não há nada para compilar.
