@@ -86,6 +86,10 @@ if [[ -f "$SRC/build.mak" ]]; then
     make -C "$SRC" distclean
 fi
 cp "$ROOT/packaging/config_site.h" "$SRC/pjlib/include/pj/config_site.h"
+# PJSUA keeps 8 transports; each account has its own (see pjsua2_extra.i).
+sed -i 's/pjsua_transport_data tpdata\[8\];/pjsua_transport_data tpdata[PJSUA_MAX_ACC];/' \
+    "$SRC/pjsip/include/pjsua-lib/pjsua_internal.h"
+grep -q "tpdata\[PJSUA_MAX_ACC\]" "$SRC/pjsip/include/pjsua-lib/pjsua_internal.h"
 cd "$SRC"
 ./configure --prefix="$PREFIX" --disable-video "${SSL_ARGS[@]}" \
     CFLAGS="-O2 -fPIC -DNDEBUG" CXXFLAGS="-O2 -fPIC -DNDEBUG"

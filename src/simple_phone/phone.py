@@ -145,8 +145,8 @@ class AsyncPhone(PhoneEvents):
             await self.wait_registered()
 
     async def account(self, settings=None, *, password=None, **fields) -> AsyncPhone:
-        """Another identity on this endpoint. Shares the SIP port; gets its
-        own RTP range and calls.
+        """Another identity on this endpoint, with its own SIP port (the next
+        free one), RTP range and calls.
 
             await phone.account(user="1002")  # this phone's settings, another user
             await phone.account("1002.json")  # a JSON or TOML profile
@@ -163,8 +163,12 @@ class AsyncPhone(PhoneEvents):
         else:
             values = {"account_id": fields["user"], **fields}
             settings = derive_account(self.settings, values, len(hub.phones))
+        used = {phone.settings.local_port for phone in hub.phones.values()}
+        port = settings.local_port
+        while port and port in used:  # e.g. Settings() left at its default port
+            port += 1
         other = AsyncPhone(
-            settings,
+            replace(settings, local_port=port),
             password=password,
             limits=self.limits,
             timeouts=self.timeouts,

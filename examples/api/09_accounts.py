@@ -34,7 +34,7 @@ async def on_pbx(path):
 
 async def on_this_machine():
     async with AsyncPhone(server="127.0.0.1", user="1001", register=False) as phone:
-        other = await phone.account(user="1002")  # another identity, same SIP port
+        other = await phone.account(user="1002")  # another identity, next SIP port
         print("Accounts:", phone.uri, other.uri)
         print("Codecs:", [c["id"] for c in await phone.codecs()])
         print("Audio:", [d["name"] for d in await phone.devices()] or "none")

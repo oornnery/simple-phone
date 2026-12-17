@@ -174,7 +174,8 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
         third = await self.phone.account(user="1003")
         self.assertEqual(third.account_id, "1003")
         self.assertEqual(third.settings.rtp_port, 46400)  # 200 above the last
-        self.assertEqual(third.uri, "sip:1003@127.0.0.1:5090")
+        self.assertEqual(third.settings.local_port, 5092)  # its own SIP port
+        self.assertEqual(third.uri, "sip:1003@127.0.0.1:5092")
 
         @third.on(AsyncPhone.Incoming)
         async def answer(event):
@@ -184,6 +185,18 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(call.state, "CONFIRMED")
         with self.assertRaises(ValueError):
             await self.phone.account(register=False)
+
+    async def test_a_user_no_account_has_goes_to_the_port_it_reached(self):
+        """A PBX may put the dialed number (a DID) in To, not the account's user."""
+        self.assertEqual(self.other.settings.local_port, 5091)  # 5090 was taken
+        caller = await self.phone.account(user="1003")
+        for phone in (self.other, self.phone):
+            port = phone.settings.local_port
+            call = await caller.dial(f"sip:9839950000@127.0.0.1:{port}")
+            incoming = await phone.incoming(timeout=5)
+            await incoming.answer()
+            await call.answered(timeout=5)
+            await call.hangup()
 
     async def test_call_scope_events_and_report(self):
         await self.answer_with_echo()

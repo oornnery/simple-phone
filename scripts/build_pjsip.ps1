@@ -13,6 +13,10 @@ if (-not (Test-Path $Src)) {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 Copy-Item (Join-Path $Root "packaging\config_site.h") (Join-Path $Src "pjlib\include\pj\config_site.h")
+# PJSUA keeps 8 transports; each account has its own (see pjsua2_extra.i).
+$Internal = Join-Path $Src "pjsip\include\pjsua-lib\pjsua_internal.h"
+(Get-Content $Internal) -replace 'tpdata\[8\];', 'tpdata[PJSUA_MAX_ACC];' | Set-Content $Internal
+if (-not (Select-String -Path $Internal -SimpleMatch "tpdata[PJSUA_MAX_ACC]" -Quiet)) { exit 1 }
 
 $VsWhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
 $MsBuild = & $VsWhere -latest -products * -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1

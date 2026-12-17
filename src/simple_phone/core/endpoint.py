@@ -234,17 +234,8 @@ class Endpoint:
             pj.setSipTimers(
                 opt.sip_t1_ms, opt.sip_t2_ms, opt.sip_t4_ms, opt.sip_timeout_ms
             )
-            transport = pj.TransportConfig()
-            transport.port = opt.local_port
-            transport.boundAddress = opt.bind_address
-            transport.publicAddress = opt.public_address
-            if opt.qos:
-                transport.qosType = pj.PJ_QOS_TYPE_SIGNALLING
-            if opt.transport == "tls":
-                transport.tlsConfig.CaListFile = opt.tls_ca_file
-                transport.tlsConfig.verifyServer = opt.tls_verify
-            kind = getattr(pj, f"PJSIP_TRANSPORT_{opt.transport.upper()}")
-            self.transport_id = self.lib.transportCreate(kind, transport)
+            pj.routeIncomingByTransport()
+            self.transport_id = self.create_transport(opt.local_port)
             self.lib.libStart()
             self.setup_audio()
             wanted = ["PCMA", "PCMU"] if opt.codec == "auto" else opt.codec.split(",")
@@ -409,12 +400,31 @@ class Endpoint:
                 f"{', '.join(shared)}: shared by all accounts, set on the first one"
             )
         for account in self.accounts.values():
+            if opt.local_port and account.config.local_port == opt.local_port:
+                raise ValueError(f"local_port {opt.local_port} is already in use")
             if abs(account.config.rtp_port - opt.rtp_port) < 102:
                 raise ValueError(
                     "Accounts need separate RTP/RTCP port ranges (at least 102 ports apart)"
                 )
 
-    def account_config(self, opt, password):
+    def create_transport(self, port):
+        """A SIP transport on `port`. Each account has its own, so an incoming
+        request whose user matches no account goes to the one owning the port
+        it reached (routeIncomingByTransport in packaging/pjsua2_extra.i)."""
+        opt = self.config
+        transport = pj.TransportConfig()
+        transport.port = port
+        transport.boundAddress = opt.bind_address
+        transport.publicAddress = opt.public_address
+        if opt.qos:
+            transport.qosType = pj.PJ_QOS_TYPE_SIGNALLING
+        if opt.transport == "tls":
+            transport.tlsConfig.CaListFile = opt.tls_ca_file
+            transport.tlsConfig.verifyServer = opt.tls_verify
+        kind = getattr(pj, f"PJSIP_TRANSPORT_{opt.transport.upper()}")
+        return self.lib.transportCreate(kind, transport)
+
+    def account_config(self, opt, password, transport_id):
         config = pj.AccountConfig()
         config.idUri = f"sip:{opt.user}@{opt.domain}"
         if opt.display_name:
@@ -432,7 +442,7 @@ class Endpoint:
         config.natConfig.contactRewriteUse = int(opt.contact_rewrite)
         config.natConfig.viaRewriteUse = int(opt.via_rewrite)
         config.natConfig.sdpNatRewriteUse = int(opt.sdp_nat_rewrite)
-        config.sipConfig.transportId = self.transport_id
+        config.sipConfig.transportId = transport_id
         if password is not None:
             config.sipConfig.authCreds.append(
                 pj.AuthCredInfo("digest", "*", opt.auth_user or opt.user, 0, password)
@@ -467,7 +477,11 @@ class Endpoint:
     def open_account(self, password=None, config=None):
         opt = config or self.config
         self.validate_account(opt)
-        native = self.account_config(opt, password)
+        first = not self.accounts
+        transport_id = (
+            self.transport_id if first else self.create_transport(opt.local_port)
+        )
+        native = self.account_config(opt, password, transport_id)
         account = Account(self, opt, password)
         self.accounts[opt.account_id] = account
         try:
@@ -475,6 +489,8 @@ class Endpoint:
         except pj.Error:
             account.shutdown()
             del self.accounts[opt.account_id]
+            if not first:
+                self.lib.transportClose(transport_id)
             raise
         return opt.account_id
 

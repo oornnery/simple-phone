@@ -56,7 +56,7 @@ As configurações mais usadas:
 | `rx_drop_pct`, `tx_drop_pct` | Descarta essa porcentagem do RTP recebido ou enviado: perda de pacotes sem `netem`. Vale para o processo todo | 0 |
 | `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms` | Timers de transação SIP (RFC 3261) e a espera até uma requisição falhar com 408. Valem para o processo todo | 500, 4000, 5000, 32000 |
 
-`await phone.account(user="1002", password=...)` adiciona outra conta no mesmo endpoint. Ela herda as configurações deste telefone, menos as que você passar, divide a porta SIP e usa portas RTP 200 acima da última conta. Também aceita o caminho de um perfil JSON ou TOML ou um `Settings`. Com `register=False`, duas contas ligam uma para a outra em `phone.uri`, sem servidor.
+`await phone.account(user="1002", password=...)` adiciona outra conta no mesmo endpoint. Ela herda as configurações deste telefone, menos as que você passar, usa a próxima porta SIP livre (5071 depois de 5070) e portas RTP 200 acima da última conta. Um pedido recebido cujo usuário no To ou na Request-URI não casa com nenhuma conta, como um DID que o PBX coloca ali, vai para a conta dona da porta SIP onde chegou; com uma porta só, iria sempre para a primeira conta. Libere no firewall a porta de cada conta. Também aceita o caminho de um perfil JSON ou TOML ou um `Settings`. Com `register=False`, duas contas ligam uma para a outra em `phone.uri`, sem servidor.
 
 `Limits(max_calls=4, calls_per_second=None)` dita o ritmo das chamadas feitas: `dial()` espera uma vaga e levanta `PoolTimeout` depois de `Timeouts.pool` segundos. `Timeouts(register=30, setup=30, pool=30, request=10)` define as esperas padrão.
 

@@ -105,3 +105,50 @@ void detachPlayerEof(int slot)
     pjmedia_event_unsubscribe(NULL, &simple_phone_no_event, NULL, NULL);
 }
 %}
+
+%{
+static pj_bool_t simple_phone_user_is(const pjsua_acc *acc, const pjsip_uri *uri)
+{
+    const pjsip_sip_uri *sip;
+    if (!uri || !(PJSIP_URI_SCHEME_IS_SIP(uri) || PJSIP_URI_SCHEME_IS_SIPS(uri)))
+        return PJ_FALSE;
+    sip = (const pjsip_sip_uri *)pjsip_uri_get_uri((pjsip_uri *)uri);
+    return pj_stricmp(&acc->user_part, &sip->user) == 0;
+}
+
+static void simple_phone_find_acc(const pjsip_rx_data *rdata, pjsua_acc_id *acc_id)
+{
+    pjsip_transport *tp = rdata->tp_info.transport;
+    unsigned i;
+    if (pjsua_acc_is_valid(*acc_id)) {
+        const pjsua_acc *acc = &pjsua_var.acc[*acc_id];
+        if ((rdata->msg_info.to && simple_phone_user_is(acc, rdata->msg_info.to->uri)) ||
+            (rdata->msg_info.msg->type == PJSIP_REQUEST_MSG &&
+             simple_phone_user_is(acc, rdata->msg_info.msg->line.req.uri)))
+            return;  /* PJSUA matched the account's user: keep it */
+    }
+    for (i = 0; i < pjsua_var.acc_cnt; ++i) {
+        pjsua_acc_id id = pjsua_var.acc_ids[i];
+        pjsua_transport_id t = pjsua_var.acc[id].cfg.transport_id;
+        void *owned;
+        if (!pjsua_var.acc[id].valid || t < 0 || t >= (int)PJ_ARRAY_SIZE(pjsua_var.tpdata))
+            continue;
+        owned = pjsua_var.tpdata[t].data.ptr;  /* UDP: the transport; TCP/TLS: its listener */
+        if (owned && (owned == (void *)tp || owned == (void *)tp->factory)) {
+            *acc_id = id;
+            return;
+        }
+    }
+}
+%}
+
+%inline %{
+// A request whose To/Request-URI user matches no account (e.g. a DID the PBX
+// put there) goes to the account that owns the transport, i.e. the SIP port,
+// it arrived on. PJSUA alone only compares the transport type, so every
+// account ties and the first one takes it. Call after libInit.
+void routeIncomingByTransport()
+{
+    pjsua_var.ua_cfg.cb.on_acc_find_for_incoming = &simple_phone_find_acc;
+}
+%}

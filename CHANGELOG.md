@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Each account has its own SIP port: `phone.account()` takes the next free one (5071 after 5070). An incoming request whose To or Request-URI user matches no account, such as a DID a PBX puts there, now goes to the account that owns the port it reached. Before, every account shared one port and PJSUA gave such calls to the first account. `routeIncomingByTransport` in `packaging/pjsua2_extra.i`; the build raises PJSUA's 8-transport table to `PJSUA_MAX_ACC`. Open firewalls for every account's port.
+
 ## 0.1.21
 
 - Higher native limits: 128 calls (was 64), 64 accounts (was 8), 128 players and recorders, 1024 buddies (BLF and presence) and 1024 sockets. `Settings.max_calls` and `Limits.max_calls` go up to 128.

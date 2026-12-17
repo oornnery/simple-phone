@@ -125,7 +125,7 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 | `server`, `user`, `port`, `domain`, `proxy`, `auth_user` | Where and as whom to register |
 | `register=False` | A trunk authenticated by IP, or local accounts |
 | `transport` | `udp` (default), `tcp`, `tls` (no TLS on Windows) |
-| `local_port`, `rtp_port` | SIP port (5070) and the first of 100 RTP ports (40000) |
+| `local_port`, `rtp_port` | SIP port (5070) and the first of 100 RTP ports (40000); each extra account takes the next free SIP port |
 | `media` + `wav` | What a call sends: `silent` (default), `echo`, `wav`, `mic` |
 | `record`, `speaker` | Save received audio to a WAV; play it on the sound card |
 | `codec` | `auto`, or a list such as `PCMA,PCMU` |
@@ -181,7 +181,8 @@ await phone.subscribe("1002")  # Presence events; dialog=True for BLF
 - **A REGISTER 401 or 407 that reaches you is final.** PJSUA already answered the challenge: the password or `auth_user` is wrong.
 - **`ANSWERED` does not mean audible.** RTP can carry silence. To prove audio both ways, run `simple-phone answer --media echo` on one side and send a WAV with `--record back.wav` from the other.
 - **`hold()` and `unhold()` wait for the re-INVITE answer.** Await one before the other.
-- **Some settings belong to the process, not the account:** `user_agent`, `compact_headers`, `qos`, `ptime`, `vad`, the jitter buffer, `rx_drop_pct`/`tx_drop_pct`, the `sip_*_ms` timers, `local_port` and the codecs. Every account of the phone shares them, and `phone.account()` with a different value raises `ValueError` ("shared by all accounts, set on the first one"). Simulated loss therefore drops packets on both local accounts.
+- **Some settings belong to the process, not the account:** `user_agent`, `compact_headers`, `qos`, `ptime`, `vad`, the jitter buffer, `rx_drop_pct`/`tx_drop_pct`, the `sip_*_ms` timers and the codecs. Every account of the phone shares them, and `phone.account()` with a different value raises `ValueError` ("shared by all accounts, set on the first one"). Simulated loss therefore drops packets on both local accounts.
+- **Each account has its own SIP port**, the next free one after the first account's `local_port`. A call to a number no account has (a DID the PBX puts in To) goes to the account whose port it reached, so open every account's port in the firewall.
 - **RTCP-XR is slow to arrive:** with `rtcp_xr=True`, PJSIP sends its first XR report 10 to 25 s into the call, so `xr`/`peer_xr` stay `None` in shorter calls. R factor and MOS in it are `None`: PJSIP does not compute them; use `mos_estimated`.
 - **One subscription per buddy:** presence or dialog (BLF), not both.
 - **`wait_for` raises `CallFailed` if the call ends first**, and `WaitTimeout` on timeout. Catch them where a missing event is an expected outcome.

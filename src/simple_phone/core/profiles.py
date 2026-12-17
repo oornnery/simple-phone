@@ -8,7 +8,6 @@ from pathlib import Path
 from .config import Config
 
 ENDPOINT_FIELDS = {
-    "local_port",
     "transport",
     "bind_address",
     "public_address",
@@ -64,7 +63,13 @@ def derive_account(base: Config, values: dict, index: int = 1) -> Config:
     """`values` over `base`, as another identity with its own RTP range."""
     # A different identity must not silently reuse the main account's login
     # or routing. Media/device defaults can still be inherited.
-    values = {"rtp_port": base.rtp_port + 200 * index, "auth_user": None, **values}
+    values = {
+        "rtp_port": base.rtp_port + 200 * index,
+        # its own SIP port: incoming calls are routed by the port they reach
+        "local_port": base.local_port + index if base.local_port else 0,
+        "auth_user": None,
+        **values,
+    }
     if values.get("server", base.server) != base.server:
         values = {"domain": None, "proxy": None, "port": 5060, **values}
     # The endpoint validates the rest when it opens the account.
