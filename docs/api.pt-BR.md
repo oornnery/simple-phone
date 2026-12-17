@@ -194,6 +194,10 @@ await call.play("bipe.wav")  # por cima do que é enviado; volta ao terminar
 await call.record("entrada.wav")  # record(None) para
 await call.speaker()  # toca o áudio recebido na placa de som
 
+await phone.play("tecla.wav")  # no alto-falante deste telefone, sem chamada
+toque = asyncio.create_task(phone.play("toque.wav", loop=True))
+toque.cancel()  # um loop toca até a tarefa ser cancelada
+
 async for frame in call.audio():  # áudio recebido: 20 ms, 8 kHz, 16 bits mono
     ...
 stream = await call.stream(rate=16000)  # áudio gerado em Python

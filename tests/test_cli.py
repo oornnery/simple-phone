@@ -246,6 +246,32 @@ pcm.nulldev { type null hint { show on description "Null device" } }
 """
 
 
+PLAY_ON_SPEAKER = """
+import asyncio, contextlib, tempfile, time
+from simple_phone import AsyncPhone
+from simple_phone.media import noise, save_wav
+
+async def main():
+    path = tempfile.mktemp(suffix=".wav")
+    save_wav(path, noise(0.5))
+    settings = dict(server="127.0.0.1", user="1001", register=False, log_level=0)
+    async with AsyncPhone(local_port=5097, rtp_port=42000, **settings) as phone:
+        started = time.monotonic()
+        await phone.play(path)  # returns once played
+        assert 0.4 < time.monotonic() - started < 3
+        ring = asyncio.create_task(phone.play(path, loop=True))
+        await asyncio.sleep(1.2)
+        assert not ring.done()  # a loop plays until cancelled
+        ring.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await ring
+        endpoint = phone._endpoint
+        assert await phone._run(lambda: endpoint.audio[0]) is False  # card closed
+
+asyncio.run(main())
+"""
+
+
 @unittest.skipUnless(sys.platform == "linux", "ALSA null devices")
 class SoundCardTest(unittest.TestCase):
     """mic, speaker and device ids, on ALSA null devices (no hardware)."""
@@ -277,6 +303,15 @@ class SoundCardTest(unittest.TestCase):
         status, output = self.run_cli("devices")
         self.assertEqual(status, 0, output)
         self.assertRegex(output, r"1 +\S nulldev")  # "│", or "|" in cp1252
+
+    def test_phone_play_on_the_speaker(self):
+        script = Path(tempfile.mkdtemp()) / "play.py"
+        script.write_text(PLAY_ON_SPEAKER)
+        process = subprocess.run(
+            [sys.executable, str(script)], env=self.env, capture_output=True,
+            text=True, errors="replace", timeout=60,
+        )  # fmt: skip
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
 
     def test_mic_and_speaker_on_a_chosen_device(self):
         self.run_cli("answer", *LOCAL, "--user", "1002", "--local-port", "5095",

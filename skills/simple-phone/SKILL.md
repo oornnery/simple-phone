@@ -142,6 +142,7 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 ```python
 await call.send("wav", "prompt.wav", loop=True)  # also "silent", "echo", "mic"
 await call.play("beep.wav")  # over what is being sent
+await phone.play("ring.wav")  # on the local speaker; loop=True until cancelled
 await call.record("in.wav")  # record(None) stops
 await call.dtmf("123#", method="rfc4733")  # or "info", "inband"
 digits = await call.gather(length=4, timeout=10)  # DTMF received

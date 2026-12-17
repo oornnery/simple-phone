@@ -19,6 +19,7 @@ import contextlib
 import inspect
 import logging
 import os
+import wave
 from dataclasses import replace
 from itertools import count
 from uuid import uuid4
@@ -382,6 +383,22 @@ class AsyncPhone(PhoneEvents):
     async def configure(self, **changes):
         """media, wav, speaker, record, amd, devices: from the next call on."""
         await self._run(self._endpoint.configure, changes, self.account_id)
+
+    async def play(self, path, loop=False):
+        """Play a WAV on this phone's speaker, the calls' playback_device
+        (a ringtone, key tones). Returns when it has played; cancel the task
+        to stop it sooner. With loop=True it plays until cancelled.
+        call.play() sends a WAV to the other side instead."""
+        with wave.open(str(path), "rb") as audio:
+            seconds = audio.getnframes() / audio.getframerate()
+        token = await self._run(self._endpoint.play_local, str(path), loop)
+        try:
+            if loop:
+                await asyncio.Event().wait()
+            await asyncio.sleep(seconds + 0.2)
+        finally:
+            with contextlib.suppress(PhoneError):
+                await self._run(self._endpoint.stop_local, token)
 
     async def devices(self):
         return await self._run(self._endpoint.devices)

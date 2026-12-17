@@ -10,13 +10,14 @@ import re
 import sys
 import time
 from dataclasses import replace
+from itertools import count
 
 from .._native import pjsua2 as pj
 from ..events import CallEvents as C
 from ..events import PhoneEvents as P
 from ..models import Report
 from .account import Account
-from .call import Call, add_headers
+from .call import Call, add_headers, drop_player
 from .config import MAX_ACCOUNTS, MEDIA_PORTS_PER_CALL, PRACK, SESSION_TIMER
 from .profiles import ENDPOINT_FIELDS
 from .sip import dialog_state, parse_trace
@@ -124,6 +125,8 @@ class Endpoint:
         self.accounts = {}
         self.calls = {}
         self.audio = None
+        self.local_players = {}  # token: AudioMediaPlayer on the speaker
+        self._local_tokens = count(1)
         self.created = False
         self.dialogs: dict[tuple[str, str], str | None] = {}
         self.dialing: str | None = None
@@ -266,6 +269,8 @@ class Endpoint:
             # Each step runs in its own method so no local keeps a native
             # object alive past gc.collect().
             self._end_calls()
+            for token in list(self.local_players):
+                self.stop_local(token)
             gc.collect()
             self._close_accounts()
             gc.collect()
@@ -320,27 +325,51 @@ class Endpoint:
 
     def setup_audio(self, opt=None):
         opt = opt or self.config
+        live = [c.config for c in self.calls.values() if not c.ended_at]
+        mic = opt.media == "mic" or any(c.media == "mic" for c in live)
         needs_card = (
-            opt.media == "mic"
+            mic
             or opt.speaker
-            or any(
-                c.config.media == "mic" or c.config.speaker
-                for c in self.calls.values()
-                if not c.ended_at
-            )
+            or any(c.speaker for c in live)
+            or bool(self.local_players)
         )
-        wanted = (needs_card, self.config.capture_device, self.config.playback_device)
+        capture, playback = self.config.capture_device, self.config.playback_device
+        wanted = (needs_card, mic, capture, playback)
         if wanted == self.audio:
             return
         devices = self.lib.audDevManager()
-        uses_card, capture, playback = wanted
-        if not uses_card:
+        if not needs_card:
             devices.setNullDev()
         else:
+            # without a mic in use, open only the speaker (no "mic in use")
+            devices.setSndDevMode(0 if mic else pj.PJSUA_SND_DEV_SPEAKER_ONLY)
             check_devices(devices.getDevCount(), capture, playback)
             devices.setCaptureDev(DEFAULT_CAPTURE if capture is None else capture)
             devices.setPlaybackDev(DEFAULT_PLAYBACK if playback is None else playback)
         self.audio = wanted
+
+    def play_local(self, path, loop=False):
+        """A WAV on the playback device the calls use. Returns a token."""
+        player = pj.AudioMediaPlayer()
+        player.createPlayer(path, 0 if loop else pj.PJMEDIA_FILE_NO_LOOP)
+        token = next(self._local_tokens)
+        self.local_players[token] = player
+        try:
+            self.setup_audio()
+            player.startTransmit(self.lib.audDevManager().getPlaybackDevMedia())
+        except pj.Error:
+            self.stop_local(token)
+            raise
+        return token
+
+    def stop_local(self, token):
+        player = self.local_players.pop(token, None)
+        if player is None:
+            return
+        with contextlib.suppress(pj.Error):
+            player.stopTransmit(self.lib.audDevManager().getPlaybackDevMedia())
+        drop_player(player)
+        self.setup_audio()  # back to the null device when nothing needs it
 
     def configure(self, changes, account_id=None):
         allowed = {

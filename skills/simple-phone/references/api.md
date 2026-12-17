@@ -194,6 +194,10 @@ await call.play("beep.wav")  # over what is being sent; returns when done
 await call.record("in.wav")  # record(None) stops
 await call.speaker()  # play received audio on the sound card
 
+await phone.play("key.wav")  # on this phone's speaker, no call needed
+ring = asyncio.create_task(phone.play("ring.wav", loop=True))
+ring.cancel()  # a loop plays until its task is cancelled
+
 async for frame in call.audio():  # received audio: 20 ms, 8 kHz, 16-bit mono
     ...
 stream = await call.stream(rate=16000)  # audio from Python
