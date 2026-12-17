@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.22
 
 - Each account has its own SIP port: `phone.account()` takes the next free one (5071 after 5070). An incoming request whose To or Request-URI user matches no account, such as a DID a PBX puts there, now goes to the account that owns the port it reached. Before, every account shared one port and PJSUA gave such calls to the first account. `routeIncomingByTransport` in `packaging/pjsua2_extra.i`; the build raises PJSUA's 8-transport table to `PJSUA_MAX_ACC`. Open firewalls for every account's port.
 
