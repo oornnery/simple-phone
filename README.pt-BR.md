@@ -148,12 +148,28 @@ O resto da API: [docs/api.pt-BR.md](docs/api.pt-BR.md). Exemplos que rodam numa 
 - Roda até 64 chamadas num processo, no ritmo definido por `Limits`.
 - Fala e transcreve com Piper e Whisper.
 
+## Skill para agentes de IA
+
+[skills/simple-phone/](skills/simple-phone/SKILL.md) é uma [Agent Skill](https://agentskills.io): ensina um agente, como o Claude Code, a escrever código e comandos com o simple-phone, com a referência da API e do comando e as armadilhas de chamadas reais. O agente a carrega sozinho quando a tarefa fala de SIP, VoIP, PBX, tronco ou chamadas.
+
+No Claude Code, para o seu usuário (todos os projetos):
+
+```bash
+git clone --depth 1 https://github.com/oornnery/simple-phone /tmp/simple-phone
+mkdir -p ~/.claude/skills && cp -r /tmp/simple-phone/skills/simple-phone ~/.claude/skills/
+```
+
+Ou só em um projeto: copie a pasta para `.claude/skills/simple-phone/` dentro dele. No app do Claude, compacte a pasta `simple-phone` em um zip e envie o zip onde você gerencia as skills. Outros agentes que leem Agent Skills usam a mesma pasta; veja onde cada um procura as skills.
+
+A skill escreve código para a biblioteca, então instale-a também (`pip install simple-phone`) onde esse código vai rodar.
+
 ## Documentação
 
 - [docs/cli.pt-BR.md](docs/cli.pt-BR.md): o comando, as opções e o relatório.
 - [docs/api.pt-BR.md](docs/api.pt-BR.md): a API Python.
 - [docs/development.pt-BR.md](docs/development.pt-BR.md): build, testes, CI e publicação.
 - [docs/architecture.pt-BR.md](docs/architecture.pt-BR.md): como o código é organizado.
+- [skills/simple-phone/](skills/simple-phone/SKILL.md): a skill que ensina um agente de IA a usar a biblioteca.
 - [CHANGELOG.md](CHANGELOG.md): o que mudou em cada versão.
 
 ## Licença
