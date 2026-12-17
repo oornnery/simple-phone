@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.19
 
 - More `Settings`, each passed to PJSUA2 as is; without them nothing changes on the wire:
   - `display_name`: `"Name" <sip:...>` in From and Contact.
