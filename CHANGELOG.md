@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.21
 
 - Higher native limits: 128 calls (was 64), 64 accounts (was 8), 128 players and recorders, 1024 buddies (BLF and presence) and 1024 sockets. `Settings.max_calls` and `Limits.max_calls` go up to 128.
 - The conference bridge is sized from `max_calls` (8 slots a call): a phone with many calls that send a WAV, record and run AMD no longer runs out of its 254 default slots.
