@@ -214,7 +214,7 @@ O `report.raw` guarda o resto. `dtmf_received` lista cada dígito com `method` e
 | `rx`, `tx` | Pacotes, perdas, duplicados, fora de ordem, jitter, `loss_period_ms` (mín/médio/máx/último) |
 | `rx_ipdv_ms`, `rx_raw_jitter_ms`, `rtt_ms` | Variação de atraso entre pacotes, jitter sem suavização, ida e volta do RTCP |
 | `jitter_buffer` | Atraso (`min`/`avg`/`max`/`dev_delay_ms`), prefetch, burst e quadros `lost`, `discarded`, `empty` |
-| `xr`, `peer_xr` | Com `rtcp_xr`: as métricas VoIP RTCP-XR que medimos e enviamos, e as que o outro lado reportou sobre o nosso áudio (`loss_pct`, `discard_pct`, densidade de burst e gap, `rtt_ms`, `end_system_delay_ms`, jitter buffer, e fator R e MOS quando quem envia os preenche). `None` antes do primeiro relatório, que o PJSIP envia entre 10 e 18 s depois do início da chamada |
+| `xr`, `peer_xr` | Com `rtcp_xr`: as métricas VoIP RTCP-XR que medimos e enviamos, e as que o outro lado reportou sobre o nosso áudio (`loss_pct`, `discard_pct`, densidade de burst e gap, `rtt_ms`, `end_system_delay_ms`, jitter buffer, e fator R e MOS quando quem envia os preenche). `None` antes do primeiro relatório, que o PJSIP envia entre 10 e 25 s depois do início da chamada |
 
 Áudio de teste, em PCM 16 bits mono a 8 kHz. `noise()` é tão alto quanto a fala, mas não tem tom, então o AMD e o `listen()` o tomam por alguém falando:
 

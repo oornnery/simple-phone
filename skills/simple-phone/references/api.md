@@ -214,7 +214,7 @@ async for stats in call.stats():  # RTP statistics, once a second
 | `rx`, `tx` | Packets, loss, duplicates, reordering, jitter, `loss_period_ms` (min/mean/max/last) |
 | `rx_ipdv_ms`, `rx_raw_jitter_ms`, `rtt_ms` | Delay variation between packets, unsmoothed jitter, RTCP round trip |
 | `jitter_buffer` | Delay (`min`/`avg`/`max`/`dev_delay_ms`), prefetch, burst, and frames `lost`, `discarded`, `empty` |
-| `xr`, `peer_xr` | With `rtcp_xr`: the RTCP-XR VoIP metrics we measured and sent, and those the far end reported about our audio (`loss_pct`, `discard_pct`, burst and gap density, `rtt_ms`, `end_system_delay_ms`, jitter buffer, and R factor and MOS when the sender fills them). `None` before the first report, which PJSIP sends 10 to 18 s into the call |
+| `xr`, `peer_xr` | With `rtcp_xr`: the RTCP-XR VoIP metrics we measured and sent, and those the far end reported about our audio (`loss_pct`, `discard_pct`, burst and gap density, `rtt_ms`, `end_system_delay_ms`, jitter buffer, and R factor and MOS when the sender fills them). `None` before the first report, which PJSIP sends 10 to 25 s into the call |
 
 Test audio, as 16-bit mono PCM at 8 kHz. `noise()` is as loud as speech but has no pitch, so the AMD and `listen()` take it for someone talking:
 

@@ -181,6 +181,8 @@ await phone.subscribe("1002")  # Presence events; dialog=True for BLF
 - **A REGISTER 401 or 407 that reaches you is final.** PJSUA already answered the challenge: the password or `auth_user` is wrong.
 - **`ANSWERED` does not mean audible.** RTP can carry silence. To prove audio both ways, run `simple-phone answer --media echo` on one side and send a WAV with `--record back.wav` from the other.
 - **`hold()` and `unhold()` wait for the re-INVITE answer.** Await one before the other.
+- **Some settings belong to the process, not the account:** `user_agent`, `compact_headers`, `qos`, `ptime`, `vad`, the jitter buffer, `rx_drop_pct`/`tx_drop_pct`, the `sip_*_ms` timers, `local_port` and the codecs. Every account of the phone shares them, and `phone.account()` with a different value raises `ValueError` ("shared by all accounts, set on the first one"). Simulated loss therefore drops packets on both local accounts.
+- **RTCP-XR is slow to arrive:** with `rtcp_xr=True`, PJSIP sends its first XR report 10 to 25 s into the call, so `xr`/`peer_xr` stay `None` in shorter calls. R factor and MOS in it are `None`: PJSIP does not compute them; use `mos_estimated`.
 - **One subscription per buddy:** presence or dialog (BLF), not both.
 - **`wait_for` raises `CallFailed` if the call ends first**, and `WaitTimeout` on timeout. Catch them where a missing event is an expected outcome.
 - **Handlers can be plain functions or `async def`.** An exception in one is logged and kept in `phone.errors`; it does not stop the phone. Check `phone.errors` in tests.
@@ -191,7 +193,8 @@ await phone.subscribe("1002")  # Presence events; dialog=True for BLF
 
 1. Run `simple-phone doctor --server ... --user ...`: versions, codecs, audio devices, NAT, REGISTER and an OPTIONS ping, in one go.
 2. Add `--trace` (every SIP message) and `--stats` (RTP counters as they happen) to the failing `call`, or in Python read `call.trace.flow()` (`['INVITE', '100', '180', '200', 'ACK', ...]`) and `call.history`.
-3. One-way audio: compare `remote_rtp` (from the SDP) with `source_rtp` (where packets really come from) in `report.raw["streams"]`. A difference means NAT; try `stun_servers` or `public_address`.
+3. One-way audio: compare `remote_rtp` (from the SDP) with `source_rtp` (where packets really come from) in `report.raw["streams"]`. A difference means NAT; try `stun_servers` or `public_address`, or turn off `contact_rewrite`/`via_rewrite` to see what the SBC does without PJSUA's rewrites.
+4. A dead target takes 32 s to fail with 408. Lower `sip_timeout_ms` (and `sip_t1_ms`) to fail fast.
 
 ## References
 
