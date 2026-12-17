@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.1.19
+## 0.1.20
+
+The 0.1.19 changes, which were tagged but never published: a test waited a fixed 20 s for RTCP-XR, which PJSIP may send later. It now waits for the reports.
+
+## 0.1.19 (not published)
 
 - More `Settings`, each passed to PJSUA2 as is; without them nothing changes on the wire:
   - `display_name`: `"Name" <sip:...>` in From and Contact.
