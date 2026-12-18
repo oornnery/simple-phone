@@ -528,7 +528,7 @@ class _Hub:
         # call is over, and still belong to it.
         self.ended: dict[str, Call] = {}
         # An incoming INVITE is logged before PJSIP creates its call:
-        # (account_id, Call-ID) -> those events, until Phone.Incoming.
+        # (account_id or None, Call-ID) -> those events, until Phone.Incoming.
         self.early: dict = {}
         self.next_dial = 0.0  # calls_per_second pacing
         self.slots_changed = asyncio.Event()
@@ -581,7 +581,11 @@ class _Hub:
         """The Call of a new incoming call, with the SIP logged before it."""
         call = self.calls[ref] = Call(phone, ref, incoming=True)
         self.slots_changed.set()
-        for event in self.early.pop((phone.account_id, call_id), []):
+        # (None, Call-ID): its To named no account, e.g. a DID the PBX put there
+        held = self.early.pop((phone.account_id, call_id), [])
+        held += self.early.pop((None, call_id), [])
+        for event in sorted(held, key=lambda e: e.at):
+            event = replace(event, account_id=phone.account_id)
             self._deliver(call, for_call(event, phone, call))
         return call
 

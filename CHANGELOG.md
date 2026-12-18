@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: an incoming INVITE whose To named no account (a DID the PBX put there) was missing from its call's SIP events and ladder. It is logged before PJSIP creates the call and was held for "no account", while the call looked only under its own account. The call now also takes what was held with no account for its Call-ID, with `account_id` set to the call's account.
+
 ## 0.1.23
 
 - `phone.play(path, loop=False)` plays a WAV on this phone's speaker, the same `playback_device` the calls use (a ringtone, key tones), with no call. It returns once played; cancel its task to stop it, and a loop plays until then. Without a call using the microphone, the sound card opens in speaker-only mode, so playing does not turn the microphone on.

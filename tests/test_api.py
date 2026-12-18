@@ -197,6 +197,13 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
             await incoming.answer()
             await call.answered(timeout=5)
             await call.hangup()
+            # the INVITE was logged before its call existed, for no account
+            invite = next(
+                e
+                for e in incoming.timeline
+                if isinstance(e, Call.Sip) and e.message.method == "INVITE"
+            )
+            self.assertEqual(invite.account_id, phone.account_id)
 
     async def test_call_scope_events_and_report(self):
         await self.answer_with_echo()
