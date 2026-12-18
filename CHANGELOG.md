@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.24
 
 - Fixed: an incoming INVITE whose To named no account (a DID the PBX put there) was missing from its call's SIP events and ladder. It is logged before PJSIP creates the call and was held for "no account", while the call looked only under its own account. The call now also takes what was held with no account for its Call-ID, with `account_id` set to the call's account.
 
