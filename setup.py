@@ -34,7 +34,8 @@ def link_args():
     for arg in pkg_config("--libs"):
         archive = PREFIX / "lib" / f"lib{arg[2:]}.a"
         args.append(str(archive) if arg.startswith("-l") and archive.is_file() else arg)
-    return args + ["-Wl,--strip-all"]
+    # strip symbols: GNU ld and Apple ld spell it differently
+    return args + ["-Wl,-x" if sys.platform == "darwin" else "-Wl,--strip-all"]
 
 
 def unix_build():

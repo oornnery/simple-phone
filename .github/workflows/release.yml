@@ -1,6 +1,6 @@
 name: release
 
-# Every push to main and every pull request: the Linux and Windows wheels are
+# Every push to main and every pull request: the Linux, Windows and macOS wheels are
 # built and tested (unit and PJSUA2 tests on each wheel), so a Windows-only
 # failure shows up before a release. Push a tag v<version> (the version in
 # pyproject.toml) to also publish them to PyPI.
@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false # one OS failing must not cancel the other
       matrix:
-        os: [ubuntu-24.04, windows-2022]
+        os: [ubuntu-24.04, windows-2022, macos-14]
     runs-on: ${{ matrix.os }}
     defaults:
       run:

@@ -9,8 +9,10 @@ VERSION="${PJSIP_VERSION:-2.17}"
 PREFIX="${PJSIP_PREFIX:-$ROOT/build/pjsip}"
 SRC="${PJSIP_SRC:-$ROOT/build/pjproject}"
 OUT="$ROOT/src/simple_phone/_native"
-PREFIX="$(realpath -m "$PREFIX")"
-SRC="$(realpath -m "$SRC")"
+# absolute, without `realpath -m` (GNU only): the paths may not exist yet
+absolute() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
+PREFIX="$(absolute "$PREFIX")"
+SRC="$(absolute "$SRC")"
 TLS="${PJSIP_TLS:-0}"
 case "$TLS" in 0|1) ;; *) echo "PJSIP_TLS must be 0 or 1" >&2; exit 2 ;; esac
 case "${1:-}" in
@@ -57,13 +59,15 @@ if (( swig_major < 4 || (swig_major == 4 && swig_minor < 2) )); then
     echo "SWIG >= 4.2 required; found $swig_version" >&2
     exit 1
 fi
-pkg-config --exists alsa || { echo "Install the ALSA development headers first." >&2; exit 1; }
+if [[ "$(uname)" == Linux ]]; then  # macOS uses CoreAudio
+    pkg-config --exists alsa || { echo "Install the ALSA development headers first." >&2; exit 1; }
+fi
 SSL_ARGS=(--disable-ssl)
 if [[ "$TLS" == 1 ]]; then
     pkg-config --exists openssl || { echo "TLS needs OpenSSL development headers." >&2; exit 1; }
     SSL_ARGS=()
 fi
-JOBS="${PJSIP_JOBS:-$(nproc)}"
+JOBS="${PJSIP_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "PJSIP_JOBS must be positive." >&2; exit 2; }
 mkdir -p "$OUT" "$(dirname "$SRC")" "$PREFIX"
 if [[ ! -d "$SRC" ]]; then
@@ -87,8 +91,9 @@ if [[ -f "$SRC/build.mak" ]]; then
 fi
 cp "$ROOT/packaging/config_site.h" "$SRC/pjlib/include/pj/config_site.h"
 # PJSUA keeps 8 transports; each account has its own (see pjsua2_extra.i).
-sed -i 's/pjsua_transport_data tpdata\[8\];/pjsua_transport_data tpdata[PJSUA_MAX_ACC];/' \
-    "$SRC/pjsip/include/pjsua-lib/pjsua_internal.h"
+sed -i.orig 's/pjsua_transport_data tpdata\[8\];/pjsua_transport_data tpdata[PJSUA_MAX_ACC];/' \
+    "$SRC/pjsip/include/pjsua-lib/pjsua_internal.h"  # -i.orig: GNU and BSD sed
+rm -f "$SRC/pjsip/include/pjsua-lib/pjsua_internal.h.orig"
 grep -q "tpdata\[PJSUA_MAX_ACC\]" "$SRC/pjsip/include/pjsua-lib/pjsua_internal.h"
 cd "$SRC"
 ./configure --prefix="$PREFIX" --disable-video "${SSL_ARGS[@]}" \
@@ -103,7 +108,8 @@ swig -c++ -python -threads -doxygen -w312 \
     -I"$SRC/pjlib/include" -I"$SRC/pjlib-util/include" \
     -I"$SRC/pjmedia/include" -I"$SRC/pjsip/include" -I"$SRC/pjnath/include" \
     -outdir "$OUT" -o "$OUT/pjsua2_wrap.cpp" "$INTERFACE"
-build_id="$(sha256sum "$PREFIX"/lib/*.a | sha256sum | awk '{print $1}')"
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+build_id="$(sha256 "$PREFIX"/lib/*.a | sha256 | awk '{print $1}')"
 printf 'PJSIP_VERSION = "%s"\nPJSIP_TLS = %s\nPJSIP_BUILD_ID = "%s"\n' \
     "$VERSION" "$TLS" "$build_id" > "$OUT/_build.py"
 check_outputs

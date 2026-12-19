@@ -14,6 +14,7 @@ license = "GPL-2.0-or-later"
 classifiers = [
     "Operating System :: POSIX :: Linux",
     "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -92,6 +93,13 @@ before-all = "yum install -y alsa-lib-devel && pipx install swig && bash scripts
 # libasound stays a system library, so the user's ALSA plugins and
 # configuration (PulseAudio, PipeWire, WSLg) keep working.
 repair-wheel-command = "auditwheel repair --exclude libasound.so.2 -w {dest_dir} {wheel}"
+
+[tool.cibuildwheel.macos]
+archs = ["arm64"]
+# /opt needs root there. PJSIP and the extension must target the same macOS.
+environment = { PJSIP_PREFIX = "/tmp/pjsip", MACOSX_DEPLOYMENT_TARGET = "11.0" }
+# Once: SWIG, then PJSIP (CoreAudio) and the wrapper.
+before-all = "pipx install swig && bash scripts/build_pjsip.sh"
 
 [tool.cibuildwheel.windows]
 archs = ["AMD64"]
