@@ -31,7 +31,7 @@ As configurações mais usadas:
 | `server`, `user` | Registrador e ramal | obrigatórios |
 | `port`, `domain`, `proxy`, `auth_user` | Porta do registrador, domínio da identidade, proxy de saída, login Digest | 5060, `server`, nenhum, `user` |
 | `register` | Envia REGISTER. `False` para trunk, ou para chamadas entre contas locais | `True` |
-| `transport` | `udp`, `tcp`, `tls` | `udp` |
+| `transport` | `udp`, `tcp`, `tls`. As wheels publicadas são compiladas sem TLS: `tls` levanta `PhoneError` ("Unsupported transport"), a não ser que você compile com `PJSIP_TLS=1` ([development.pt-BR.md](development.pt-BR.md)) | `udp` |
 | `local_port`, `rtp_port` | Porta SIP local; primeira de 100 portas RTP | 5070, 40000 |
 | `media`, `wav`, `wav_loop` | O que a chamada envia: `silent`, `echo`, `wav`, `mic` | `silent` |
 | `speaker`, `record` | Toca o áudio recebido; grava em WAV | desligados |

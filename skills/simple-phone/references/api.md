@@ -31,7 +31,7 @@ The most used settings:
 | `server`, `user` | Registrar and extension | required |
 | `port`, `domain`, `proxy`, `auth_user` | Registrar port, identity domain, outbound proxy, Digest login | 5060, `server`, none, `user` |
 | `register` | Send REGISTER. `False` for a trunk, or for calls between local accounts | `True` |
-| `transport` | `udp`, `tcp`, `tls` | `udp` |
+| `transport` | `udp`, `tcp`, `tls`. The published wheels are built without TLS: `tls` raises `PhoneError` ("Unsupported transport") unless you build with `PJSIP_TLS=1` ([development.md](development.md)) | `udp` |
 | `local_port`, `rtp_port` | Local SIP port; first of 100 RTP ports | 5070, 40000 |
 | `media`, `wav`, `wav_loop` | What a call sends: `silent`, `echo`, `wav`, `mic` | `silent` |
 | `speaker`, `record` | Play received audio; record it to a WAV | off |

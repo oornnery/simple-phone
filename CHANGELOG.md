@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Docs: the published wheels are built without TLS; `transport="tls"` raises `PhoneError` ("Unsupported transport") unless PJSIP is built with `PJSIP_TLS=1`. The README, `docs/api.md`, `docs/cli.md` and the skill now say so.
+- Tests: the null ALSA configuration defines `ctl.hw`, so the sound-card tests also pass on a machine that has a sound card.
+
 ## 0.1.24
 
 - Fixed: an incoming INVITE whose To named no account (a DID the PBX put there) was missing from its call's SIP events and ladder. It is logged before PJSIP creates the call and was held for "no account", while the call looked only under its own account. The call now also takes what was held with no account for its Call-ID, with `account_id` set to the call's account.

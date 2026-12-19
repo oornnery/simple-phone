@@ -1,0 +1,12 @@
+# Log
+
+## 2026-12-19
+
+- Did: an audit of the library's real state and a phased roadmap, in [RFC 0001](rfc/0001-communication-sdk.md). Why: the planned consumers (softphone, SIP Studio, Voice AI SDK) need an SDK, not only a test phone.
+- Did: branch `dev` and PR 1 with the macOS arm64 wheel build (`build_pjsip.sh` without GNU-only tools, `setup.py`, cibuildwheel, `release.yml`).
+- Checked: `build_pjsip.sh` rebuilt on Linux with the ported script; the account and DID tests pass. The macOS CI had not finished.
+- Checked: the candidate names on PyPI and GitHub; only Sinal and Linha are free on PyPI. No trademark search. None was accepted.
+- Checked: the published wheels have no TLS on any platform (`PJSIP_TLS=0` in CI).
+- Bug: the null-ALSA tests fail on a machine with a sound card → the null configuration does not define `ctl.hw`, so PJSIP opens `hw:0` → the line is still to be applied in `tests/test_cli.py` (checked by hand with `simple-phone devices`).
+- Left: Phase 0 of RFC 0001: apply the ALSA fix, warn about TLS in the docs, follow PR 1.
+- RFC: 0001 (accepted)

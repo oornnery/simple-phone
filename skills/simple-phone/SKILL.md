@@ -124,7 +124,7 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 |---|---|
 | `server`, `user`, `port`, `domain`, `proxy`, `auth_user` | Where and as whom to register |
 | `register=False` | A trunk authenticated by IP, or local accounts |
-| `transport` | `udp` (default), `tcp`, `tls` (no TLS on Windows) |
+| `transport` | `udp` (default), `tcp`, `tls` (the published wheels have no TLS: it raises `PhoneError`) |
 | `local_port`, `rtp_port` | SIP port (5070) and the first of 100 RTP ports (40000); each extra account takes the next free SIP port |
 | `media` + `wav` | What a call sends: `silent` (default), `echo`, `wav`, `mic` |
 | `record`, `speaker` | Save received audio to a WAV; play it on the sound card |
