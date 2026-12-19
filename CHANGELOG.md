@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.25
 
 - macOS wheels for Apple Silicon (arm64, macOS 11 or later), built with CoreAudio on `macos-15` and tested in CI. No opus and no TLS, as on Windows. The microphone and speaker have not been tried on a real Mac yet.
 - Docs: the published wheels are built without TLS; `transport="tls"` raises `PhoneError` ("Unsupported transport") unless PJSIP is built with `PJSIP_TLS=1`. The README, `docs/api.md`, `docs/cli.md` and the skill now say so.
