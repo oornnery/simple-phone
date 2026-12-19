@@ -243,6 +243,9 @@ class CommandsTest(unittest.TestCase):
 NULL_SOUND_CARD = """
 pcm.!default { type null hint { show on description "Null (default)" } }
 pcm.nulldev { type null hint { show on description "Null device" } }
+# PJSIP opens the control of every real card: without this, a machine that
+# has one fails with "Invalid CTL hw:0" (CI has no card).
+ctl.hw { @args [ CARD ] @args.CARD { type string } type hw card $CARD }
 """
 
 
