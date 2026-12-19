@@ -5,7 +5,7 @@ description: Write Python code or shell commands that make and receive SIP calls
 
 # simple-phone
 
-simple-phone is a SIP test phone: a Python library with an asyncio API and a command, `simple-phone`. PJSIP 2.17 is compiled into the wheel, so `pip install simple-phone` is all it needs (Linux x86_64 and Windows x64, Python 3.11 to 3.15; on Linux, ALSA). It is GPL-2.0-or-later.
+simple-phone is a SIP test phone: a Python library with an asyncio API and a command, `simple-phone`. PJSIP 2.17 is compiled into the wheel, so `pip install simple-phone` is all it needs (Linux x86_64, Windows x64 and macOS arm64, Python 3.11 to 3.15; on Linux, ALSA). It is GPL-2.0-or-later.
 
 Pick the tool by the job:
 

@@ -13,7 +13,7 @@ Telefone SIP para testar chamadas, como comando e como biblioteca Python. O PJSI
 
 ## Instalar
 
-Linux x86_64 e Windows x64, Python 3.11 a 3.15. macOS ainda não é suportado. A única biblioteca do sistema de que ele precisa é a ALSA, que todo desktop Linux tem. As wheels trazem SIP sobre UDP e TCP; TLS exige uma compilação própria ([docs/development.pt-BR.md](docs/development.pt-BR.md)).
+Linux x86_64, Windows x64 e macOS em Apple Silicon (arm64, macOS 11 ou mais novo), Python 3.11 a 3.15. No Linux, a única biblioteca do sistema de que ele precisa é a ALSA, que todo desktop Linux tem. A wheel de macOS é nova: o CI a monta e roda os testes nela, mas o microfone e o alto-falante ainda não foram testados num Mac de verdade. As wheels trazem SIP sobre UDP e TCP; TLS exige uma compilação própria ([docs/development.pt-BR.md](docs/development.pt-BR.md)).
 
 ```bash
 pip install simple-phone                  # ou: uv add simple-phone

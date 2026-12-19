@@ -87,7 +87,7 @@ Para gastar minutos do Actions só com execuções que passam:
 O `.github/workflows/release.yml` gera e testa os wheels a cada push na `main` e em todo pull request (mudanças só de texto ficam de fora, e um push mais novo cancela a execução em andamento); numa tag `v*`, também os publica:
 
 1. Numa tag, ela precisa ser `v` + a versão do `pyproject.toml`.
-2. O cibuildwheel gera wheels `manylinux_2_28` e Windows x64 e roda os testes unitários e nativos em cada um.
+2. O cibuildwheel gera wheels `manylinux_2_28`, Windows x64 e macOS arm64 e roda os testes unitários e nativos em cada um.
 3. Só numa tag, os wheels são publicados no PyPI por trusted publishing, sem token guardado.
 
 Configuração única no PyPI: cadastre um trusted publisher (Account → Publishing) com este repositório, o workflow `release.yml` e o environment `pypi`. No GitHub, crie o environment `pypi`.

@@ -13,7 +13,7 @@ A SIP phone for testing calls, as a command and as a Python library. PJSIP 2.17 
 
 ## Install
 
-Linux x86_64 and Windows x64, Python 3.11 to 3.15. macOS is not supported yet. The only system library it needs is ALSA, which every Linux desktop has. The wheels carry SIP over UDP and TCP; TLS needs a build of your own ([docs/development.md](docs/development.md)).
+Linux x86_64, Windows x64 and macOS on Apple Silicon (arm64, macOS 11 or later), Python 3.11 to 3.15. On Linux the only system library it needs is ALSA, which every Linux desktop has. The macOS wheel is new: CI builds it and runs the tests on it, but the microphone and speaker have not been tried on a real Mac yet. The wheels carry SIP over UDP and TCP; TLS needs a build of your own ([docs/development.md](docs/development.md)).
 
 ```bash
 pip install simple-phone                  # or: uv add simple-phone
