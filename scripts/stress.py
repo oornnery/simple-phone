@@ -65,7 +65,7 @@ async def stress(calls, seconds, rounds, folder):
                 ),
                 return_exceptions=True,
             )
-            bad = [repr(r) if isinstance(r, Exception) else r for r in results if r]
+            bad = [r if isinstance(r, str) else repr(r) for r in results if r]
             failures += bad
             elapsed = time.monotonic() - started
             load = (time.process_time() - cpu) / elapsed
