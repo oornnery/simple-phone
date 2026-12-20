@@ -9,7 +9,6 @@ leaves an incomplete recording, or when the phone takes too long to close.
 
 import argparse
 import asyncio
-import resource
 import tempfile
 import time
 import wave
@@ -69,10 +68,9 @@ async def stress(calls, seconds, rounds, folder):
             failures += bad
             elapsed = time.monotonic() - started
             load = (time.process_time() - cpu) / elapsed
-            memory = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
             print(
                 f"round {number}: {calls - len(bad)}/{calls} calls good,"
-                f" {elapsed:.0f} s, {load:.0%} of a core, peak {memory} MB"
+                f" {elapsed:.0f} s, {load:.0%} of a core"
             )
         closing = time.monotonic()
     closing = time.monotonic() - closing
