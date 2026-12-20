@@ -9,8 +9,16 @@ import time
 import unittest
 from pathlib import Path
 
+from rich.console import Console
+
 from simple_phone import Settings, cli
 from simple_phone.media import noise, save_wav, silence
+
+# Plain text wherever the tests run: a terminal, or FORCE_COLOR, adds colour
+# codes that the assertions on the output do not expect.
+cli.console = Console(highlight=False, force_terminal=False, color_system=None)
+for name in ("FORCE_COLOR", "TTY_COMPATIBLE"):  # the commands run as subprocesses
+    os.environ.pop(name, None)
 
 LOCAL = ["--server", "127.0.0.1", "--no-register"]
 
