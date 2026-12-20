@@ -16,9 +16,10 @@ if [[ "${1:-start}" == stop ]]; then
 fi
 docker rm -f "$NAME" "$TURN" >/dev/null 2>&1 || true
 # a test server: the password is public, and it listens on this machine only
+# (coturn refuses to allow loopback peers without a cli password)
 docker run -d --name "$TURN" --network host "$TURN_IMAGE" -n --log-file=stdout \
     --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --allow-loopback-peers \
-    --lt-cred-mech --realm=test --user=test:test >/dev/null
+    --cli-password=test --lt-cred-mech --realm=test --user=test:test >/dev/null
 mounts=()
 for file in pjsip.conf extensions.conf voicemail.conf; do
     mounts+=(-v "$ROOT/tests/asterisk/$file:/etc/asterisk/$file:ro")
