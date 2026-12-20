@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.27
 
 - Two-way recording: `call.record(path, mix="both")` mixes the two sides and `mix="stereo"` keeps received audio on the left channel and sent on the right (16 kHz). `Settings.record_mix` and `--record-mix` do it from the start. The default still records only what arrives.
 - `Report` says who ended the call and why (`ended_by`, `end_reason`, `end_cause`) and the post-dial delay (`pdd_seconds`). `report.stats.metrics` gives each measure its unit and source (measured here, or told by the far end) and `None` without a sample. `report.to_json()` and `to_dict()`.
