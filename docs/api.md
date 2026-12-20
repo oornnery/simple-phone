@@ -31,7 +31,7 @@ The most used settings:
 | `server`, `user` | Registrar and extension | required |
 | `port`, `domain`, `proxy`, `auth_user` | Registrar port, identity domain, outbound proxy, Digest login | 5060, `server`, none, `user` |
 | `register` | Send REGISTER. `False` for a trunk, or for calls between local accounts | `True` |
-| `transport` | `udp`, `tcp`, `tls`. The published wheels are built without TLS: `tls` raises `PhoneError` ("Unsupported transport") unless you build with `PJSIP_TLS=1` ([development.md](development.md)) | `udp` |
+| `transport` | `udp`, `tcp`, `tls`. The published wheels are built without TLS: `tls` raises `PhoneError` ("Unsupported transport") (a `TransportError`; ask `phone.capabilities()` first) unless you build with `PJSIP_TLS=1` ([development.md](development.md)) | `udp` |
 | `local_port`, `rtp_port` | Local SIP port; first of 100 RTP ports | 5070, 40000 |
 | `media`, `wav`, `wav_loop` | What a call sends: `silent`, `echo`, `wav`, `mic` | `silent` |
 | `speaker`, `record` | Play received audio; record it to a WAV | off |
@@ -56,7 +56,7 @@ The most used settings:
 | `rx_drop_pct`, `tx_drop_pct` | Drop this percentage of received or sent RTP: packet loss without `netem`. Process-wide | 0 |
 | `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms` | SIP transaction timers (RFC 3261) and the wait before a request fails with 408. Process-wide | 500, 4000, 5000, 32000 |
 
-`await phone.account(user="1002", password=...)` adds another account on the same endpoint. It keeps this phone's settings except the ones you pass, takes the next free SIP port (5071 after 5070) and RTP ports 200 above the last account. An incoming request whose To or Request-URI user matches no account, such as a DID a PBX puts there, goes to the account that owns the SIP port it reached; with one shared port it would always go to the first account. Open firewalls for every account's port. It also takes a JSON or TOML profile path or a `Settings`. With `register=False`, two accounts can call each other at `phone.uri`, with no server.
+`await phone.account(user="1002", password=...)` adds another account on the same endpoint. It keeps this phone's settings except the ones you pass, takes the next free SIP port (5071 after 5070) and RTP ports 200 above the last account. An incoming request whose To or Request-URI user matches no account, such as a DID a PBX puts there, goes to the account that owns the SIP port it reached; with one shared port it would always go to the first account. Open firewalls for every account's port. It also takes a JSON or TOML profile path or a `Settings`. With `register=False`, two accounts can call each other at `phone.uri`, with no server. `await account.close()` removes that account alone: its calls end, it unregisters and its SIP port is free again, while the other accounts and their calls go on. The first phone closes everything.
 
 `Limits(max_calls=4, calls_per_second=None)` paces outgoing calls: `dial()` waits for a free slot and raises `PoolTimeout` after `Timeouts.pool` seconds. `Timeouts(register=30, setup=30, pool=30, request=10)` sets the default waits.
 
@@ -240,6 +240,38 @@ text = await call.listen(timeout=10)  # the next sentence heard
 ```
 
 Any object with `async transcribe(pcm, rate)` works as STT, and any object with `synthesize(text)` that yields `AudioFrame`s works as TTS.
+
+## Capabilities and errors
+
+```python
+found = await phone.capabilities()
+found.tls, found.srtp, found.video  # what this build of PJSIP has
+found.transports  # ("udp", "tcp"), plus "tls" when the build has it
+found.codecs  # ("PCMU/8000/1", "PCMA/8000/1", ...), in priority order
+found.max_calls, found.max_accounts  # limits of one process
+found.version, found.pjsip_version, found.platform
+```
+
+Ask before you offer a choice: the published wheels have no TLS and no video, and the codecs differ by platform.
+
+Every error of the library is a `PhoneError`. Catch the subclass, or compare `error.kind`, a stable name; do not parse the message. `error.native` is the PJSIP error behind it (`status`, `title`, `reason`), or `None`.
+
+| Class | `kind` | When |
+|---|---|---|
+| `TransportError` | `transport` | Transport unsupported in this build (TLS), TLS handshake, name resolution, STUN/TURN/ICE |
+| `PortInUse` (a `TransportError`) | `port` | The SIP port is taken |
+| `CapacityError` | `capacity` | Too many calls, accounts or media ports for the process |
+| `PoolTimeout` (also a `WaitTimeout`) | `capacity` | No free slot of `Limits.max_calls` in time |
+| `MediaError` | `media` | Codec, WAV file, conference bridge, stream |
+| `DeviceError` (a `MediaError`) | `device` | Sound card: no such device, cannot open |
+| `RegistrationFailed` | `registration` | REGISTER refused; `code` and `reason` |
+| `AuthFailed` (a `RegistrationFailed`) | `auth` | REGISTER refused with 401, 403 or 407 |
+| `CallFailed` | `call` | The call ended before what you waited for; `code` and `reason` |
+| `CallEnded` | `ended` | An action on a call that is over |
+| `WaitTimeout` (also a `TimeoutError`) | `timeout` | A wait ran out |
+| `PhoneError` | `error` | Anything else; read `native` |
+
+Wrong settings raise `ValueError` before anything starts.
 
 ## PJSUA2 directly
 

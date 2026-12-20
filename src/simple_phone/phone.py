@@ -19,6 +19,7 @@ import contextlib
 import inspect
 import logging
 import os
+import sys
 import wave
 from dataclasses import replace
 from itertools import count
@@ -30,14 +31,17 @@ from .core.engine import Engine
 from .core.profiles import derive_account, load_account, load_profile
 from .events import CallEvents, PhoneEvents
 from .models import (
+    Capabilities,
     Limits,
     PhoneError,
     PoolTimeout,
-    RegistrationFailed,
     Settings,
     Timeouts,
     WaitTimeout,
+    phone_error,
+    registration_failed,
 )
+from .version import __version__
 
 log = logging.getLogger(__name__)
 _request_ids = count(1)  # Response.request_id of phone.request()
@@ -127,15 +131,26 @@ class AsyncPhone(PhoneEvents):
         try:
             await asyncio.to_thread(engine.start)
         except (RuntimeError, TimeoutError) as exc:
-            raise PhoneError(str(exc)) from exc
+            raise phone_error(exc) from exc
 
     async def __aexit__(self, *exc):
         await self.close()
 
     async def close(self):
-        """Hang up, unregister and stop PJSIP (owner only)."""
+        """The phone that opened PJSIP: hang up, unregister and stop it, with
+        every account. An account from phone.account(): end its calls,
+        unregister and free its SIP port; the other accounts go on."""
+        if self._hub is not None and not self._owner:
+            try:
+                await self._run(self._endpoint.close_account, self.account_id)
+            except PhoneError:
+                pass  # the phone itself has closed: the account went with it
+            finally:
+                self._hub.phones.pop(self.account_id, None)
+                self._hub, self.registered = None, False
+            return
         hub, self._hub = self._hub, None
-        if hub is None or not self._owner:
+        if hub is None:
             return
         await asyncio.to_thread(hub.engine.stop)
         await asyncio.sleep(0)  # deliver the last events
@@ -205,7 +220,7 @@ class AsyncPhone(PhoneEvents):
         try:
             return await asyncio.wrap_future(future)
         except RuntimeError as exc:
-            raise PhoneError(str(exc)) from exc
+            raise phone_error(exc) from exc
 
     # -- registration --
 
@@ -215,7 +230,7 @@ class AsyncPhone(PhoneEvents):
         async def until():
             while not self.registered:
                 if self._reg_failure:
-                    raise RegistrationFailed(*self._reg_failure)
+                    raise registration_failed(*self._reg_failure)
                 self._reg_changed.clear()
                 await self._reg_changed.wait()
 
@@ -399,6 +414,12 @@ class AsyncPhone(PhoneEvents):
         finally:
             with contextlib.suppress(PhoneError):
                 await self._run(self._endpoint.stop_local, token)
+
+    async def capabilities(self) -> Capabilities:
+        """What this install can do: PJSIP version, transports, TLS, SRTP,
+        video, codecs and the limits of a process."""
+        native = await self._run(self._endpoint.capabilities)
+        return Capabilities(version=__version__, platform=sys.platform, **native)
 
     async def devices(self):
         return await self._run(self._endpoint.devices)

@@ -12,7 +12,7 @@ from .core.amd import by_words
 from .core.call import Call as Native
 from .events import CallEvents
 from .media import AudioFrame, Stream, rms, utterances
-from .models import Amd, CallFailed, PhoneError, Report, WaitTimeout
+from .models import Amd, CallEnded, CallFailed, PhoneError, Report, WaitTimeout
 
 
 class Trace(list):
@@ -120,7 +120,7 @@ class Call(CallEvents):
         def native(call):
             found = calls.get(call.ref)
             if found is None or found.ended_at:
-                raise RuntimeError("The call has ended")
+                raise CallEnded("The call has ended")
             return found
 
         def run():

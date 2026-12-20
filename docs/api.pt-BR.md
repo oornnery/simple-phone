@@ -31,7 +31,7 @@ As configurações mais usadas:
 | `server`, `user` | Registrador e ramal | obrigatórios |
 | `port`, `domain`, `proxy`, `auth_user` | Porta do registrador, domínio da identidade, proxy de saída, login Digest | 5060, `server`, nenhum, `user` |
 | `register` | Envia REGISTER. `False` para trunk, ou para chamadas entre contas locais | `True` |
-| `transport` | `udp`, `tcp`, `tls`. As wheels publicadas são compiladas sem TLS: `tls` levanta `PhoneError` ("Unsupported transport"), a não ser que você compile com `PJSIP_TLS=1` ([development.pt-BR.md](development.pt-BR.md)) | `udp` |
+| `transport` | `udp`, `tcp`, `tls`. As wheels publicadas são compiladas sem TLS: `tls` levanta `PhoneError` ("Unsupported transport"; um `TransportError`, pergunte antes a `phone.capabilities()`), a não ser que você compile com `PJSIP_TLS=1` ([development.pt-BR.md](development.pt-BR.md)) | `udp` |
 | `local_port`, `rtp_port` | Porta SIP local; primeira de 100 portas RTP | 5070, 40000 |
 | `media`, `wav`, `wav_loop` | O que a chamada envia: `silent`, `echo`, `wav`, `mic` | `silent` |
 | `speaker`, `record` | Toca o áudio recebido; grava em WAV | desligados |
@@ -56,7 +56,7 @@ As configurações mais usadas:
 | `rx_drop_pct`, `tx_drop_pct` | Descarta essa porcentagem do RTP recebido ou enviado: perda de pacotes sem `netem`. Vale para o processo todo | 0 |
 | `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms` | Timers de transação SIP (RFC 3261) e a espera até uma requisição falhar com 408. Valem para o processo todo | 500, 4000, 5000, 32000 |
 
-`await phone.account(user="1002", password=...)` adiciona outra conta no mesmo endpoint. Ela herda as configurações deste telefone, menos as que você passar, usa a próxima porta SIP livre (5071 depois de 5070) e portas RTP 200 acima da última conta. Um pedido recebido cujo usuário no To ou na Request-URI não casa com nenhuma conta, como um DID que o PBX coloca ali, vai para a conta dona da porta SIP onde chegou; com uma porta só, iria sempre para a primeira conta. Libere no firewall a porta de cada conta. Também aceita o caminho de um perfil JSON ou TOML ou um `Settings`. Com `register=False`, duas contas ligam uma para a outra em `phone.uri`, sem servidor.
+`await phone.account(user="1002", password=...)` adiciona outra conta no mesmo endpoint. Ela herda as configurações deste telefone, menos as que você passar, usa a próxima porta SIP livre (5071 depois de 5070) e portas RTP 200 acima da última conta. Um pedido recebido cujo usuário no To ou na Request-URI não casa com nenhuma conta, como um DID que o PBX coloca ali, vai para a conta dona da porta SIP onde chegou; com uma porta só, iria sempre para a primeira conta. Libere no firewall a porta de cada conta. Também aceita o caminho de um perfil JSON ou TOML ou um `Settings`. Com `register=False`, duas contas ligam uma para a outra em `phone.uri`, sem servidor. `await account.close()` remove só aquela conta: as chamadas dela terminam, ela cancela o registro e a porta SIP fica livre de novo, enquanto as outras contas e as chamadas delas continuam. O primeiro telefone fecha tudo.
 
 `Limits(max_calls=4, calls_per_second=None)` dita o ritmo das chamadas feitas: `dial()` espera uma vaga e levanta `PoolTimeout` depois de `Timeouts.pool` segundos. `Timeouts(register=30, setup=30, pool=30, request=10)` define as esperas padrão.
 
@@ -244,6 +244,38 @@ texto = await call.listen(timeout=10)  # a próxima frase ouvida
 ```
 
 Qualquer objeto com `async transcribe(pcm, rate)` serve de STT, e qualquer objeto com `synthesize(text)` que gere `AudioFrame`s serve de TTS.
+
+## Capacidades e erros
+
+```python
+found = await phone.capabilities()
+found.tls, found.srtp, found.video  # o que esta compilação do PJSIP tem
+found.transports  # ("udp", "tcp"), mais "tls" quando a compilação tem
+found.codecs  # ("PCMU/8000/1", "PCMA/8000/1", ...), em ordem de prioridade
+found.max_calls, found.max_accounts  # limites de um processo
+found.version, found.pjsip_version, found.platform
+```
+
+Pergunte antes de oferecer uma escolha: as wheels publicadas não têm TLS nem vídeo, e os codecs mudam conforme a plataforma.
+
+Todo erro da biblioteca é um `PhoneError`. Capture a subclasse, ou compare `error.kind`, um nome estável; não analise a mensagem. `error.native` é o erro do PJSIP por trás dele (`status`, `title`, `reason`), ou `None`.
+
+| Classe | `kind` | Quando |
+|---|---|---|
+| `TransportError` | `transport` | Transporte que a compilação não tem (TLS), handshake TLS, resolução de nome, STUN/TURN/ICE |
+| `PortInUse` (um `TransportError`) | `port` | A porta SIP está ocupada |
+| `CapacityError` | `capacity` | Chamadas, contas ou portas de mídia demais para o processo |
+| `PoolTimeout` (também um `WaitTimeout`) | `capacity` | Nenhuma vaga de `Limits.max_calls` a tempo |
+| `MediaError` | `media` | Codec, arquivo WAV, ponte de conferência, stream |
+| `DeviceError` (um `MediaError`) | `device` | Placa de som: dispositivo inexistente, não abre |
+| `RegistrationFailed` | `registration` | REGISTER recusado; `code` e `reason` |
+| `AuthFailed` (um `RegistrationFailed`) | `auth` | REGISTER recusado com 401, 403 ou 407 |
+| `CallFailed` | `call` | A chamada terminou antes do que você esperava; `code` e `reason` |
+| `CallEnded` | `ended` | Uma ação numa chamada que já acabou |
+| `WaitTimeout` (também um `TimeoutError`) | `timeout` | Uma espera esgotou |
+| `PhoneError` | `error` | Qualquer outro; leia `native` |
+
+Configurações erradas levantam `ValueError` antes de qualquer coisa começar.
 
 ## PJSUA2 direto
 

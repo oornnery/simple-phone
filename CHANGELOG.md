@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `await phone.capabilities()`: what this install can do (PJSIP version, transports, TLS, SRTP, video, codecs, the limits of a process), so an application asks before it tries.
+- Structured errors. `PhoneError` has a stable `kind` and `native` (the PJSIP status, title and reason). New subclasses: `TransportError`, `PortInUse`, `CapacityError`, `MediaError`, `DeviceError`, `AuthFailed` (a `RegistrationFailed` for 401, 403 and 407) and `CallEnded`. The old classes and messages are unchanged, so `except PhoneError` code keeps working.
+- `await account.close()` on a phone from `phone.account()` removes that account alone: its calls end, it unregisters and its SIP port is free again. It used to do nothing until the first phone closed.
+- An action on a finished call raises `CallEnded` (a `PhoneError`) instead of a bare `PhoneError`.
+
 ## 0.1.25
 
 - macOS wheels for Apple Silicon (arm64, macOS 11 or later), built with CoreAudio on `macos-15` and tested in CI. No opus and no TLS, as on Windows. The microphone and speaker have not been tried on a real Mac yet.

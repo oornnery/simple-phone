@@ -22,6 +22,15 @@ from .endpoint import Endpoint
 START_TIMEOUT = 35  # seconds for PJSUA to start (transport, sound device)
 
 
+class NativeError(RuntimeError):
+    """A PJSIP error, with its status code: the API turns it into a PhoneError
+    of the right kind (simple_phone.models.phone_error)."""
+
+    def __init__(self, error, message=None):
+        super().__init__(message or error.reason or error.info())
+        self.status, self.title, self.reason = error.status, error.title, error.reason
+
+
 class Engine:
     _endpoint_lock = threading.Lock()
 
@@ -33,7 +42,7 @@ class Engine:
         self.ready = threading.Event()
         self.stopping = threading.Event()
         self.thread = self.endpoint = None
-        self.error = None
+        self.error = self.failure = None
 
     # -- events --
 
@@ -61,7 +70,7 @@ class Engine:
             self.stop()
             raise TimeoutError("Endpoint startup timed out")
         if self.error:
-            raise RuntimeError(self.error)
+            raise self.failure or RuntimeError(self.error)
         return self
 
     def stop(self, timeout=15):
@@ -89,7 +98,11 @@ class Engine:
                 self._loop(endpoint)
                 self._cancel_jobs()
         except Exception as exc:  # noqa: BLE001 - boundary reports errors without stopping callbacks/workers
-            self.error = exc.info() if isinstance(exc, pj.Error) else str(exc)
+            native = isinstance(exc, pj.Error)
+            self.error = exc.info() if native else str(exc)
+            self.failure = (
+                NativeError(exc, self.error) if native else RuntimeError(self.error)
+            )
             self.emit(P.Warning(text=f"Engine stopped: {self.error}"))
         finally:
             self.endpoint = None
@@ -133,7 +146,7 @@ class Engine:
             try:
                 future.set_result(function(*args))
             except pj.Error as exc:
-                future.set_exception(RuntimeError(exc.reason or exc.info()))
+                future.set_exception(NativeError(exc))
             except Exception as exc:  # noqa: BLE001 - boundary reports errors without stopping callbacks/workers
                 future.set_exception(exc)
 

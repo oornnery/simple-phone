@@ -1,6 +1,8 @@
 import asyncio
 import contextlib
+import errno
 import socket
+import sys
 import tempfile
 import time
 import unittest
@@ -9,19 +11,24 @@ from pathlib import Path
 
 from simple_phone import (
     AsyncPhone,
+    AuthFailed,
     Call,
+    CallEnded,
     CallEvent,
     CallFailed,
     Limits,
     Phone,
     PhoneError,
     PoolTimeout,
+    PortInUse,
     RegistrationFailed,
     Settings,
     Timeouts,
+    TransportError,
     WaitTimeout,
 )
 from simple_phone.core.call import Call as Native
+from simple_phone.core.config import MAX_ACCOUNTS, MAX_CALLS
 from simple_phone.media import noise, save_wav, silence
 
 
@@ -577,6 +584,88 @@ class LimitsTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*(c.hangup() for c in calls))
 
 
+class ContractTest(unittest.IsolatedAsyncioTestCase):
+    """What an application builds on: capabilities, kinds of error, and an
+    account that closes on its own."""
+
+    async def test_capabilities_match_the_build(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            found = await phone.capabilities()
+        self.assertEqual(found.platform, sys.platform)
+        self.assertTrue(found.pjsip_version.startswith("2.17"), found.pjsip_version)
+        self.assertEqual(
+            (found.max_calls, found.max_accounts), (MAX_CALLS, MAX_ACCOUNTS)
+        )
+        self.assertEqual(found.tls, "tls" in found.transports)
+        self.assertEqual(found.transports[:2], ("udp", "tcp"))
+        self.assertTrue(found.srtp)
+        self.assertFalse(found.video)  # built with --disable-video
+        self.assertTrue(any(c.startswith("PCMA/") for c in found.codecs), found.codecs)
+        with self.assertRaises(AttributeError):
+            found.tls = True  # a snapshot: frozen
+
+    async def test_errors_say_their_kind_and_the_native_cause(self):
+        taken = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        taken.bind(("0.0.0.0", 5093))  # noqa: S104 - where PJSIP binds too
+        self.addCleanup(taken.close)
+        with self.assertRaises(PortInUse) as port:
+            async with AsyncPhone(local("1001", "a", 46000, port=5093)):
+                pass
+        self.assertEqual(port.exception.kind, "port")
+        self.assertEqual(port.exception.native.status, 120000 + errno.EADDRINUSE)
+        self.assertIsInstance(port.exception, TransportError)
+
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            tls = (await phone.capabilities()).tls
+            other = await phone.account(local("1002", "b", 46200))
+            other.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+            async with phone.call(other.uri) as call:
+                pass
+            with self.assertRaises(CallEnded) as ended:
+                await call.dtmf("1")
+            self.assertEqual(
+                (ended.exception.kind, ended.exception.native), ("ended", None)
+            )
+        if not tls:  # the published wheels: no TLS in the build
+            with self.assertRaises(TransportError) as unsupported:
+                async with AsyncPhone(
+                    replace(local("1001", "a", 46000), transport="tls")
+                ):
+                    pass
+            self.assertEqual(unsupported.exception.kind, "transport")
+            self.assertEqual(unsupported.exception.native.status, 171060)
+
+    async def test_an_account_closes_without_stopping_the_others(self):
+        async with AsyncPhone(
+            local("1001", "a", 46000), limits=Limits(max_calls=8)
+        ) as phone:
+            b = await phone.account(user="1002")
+            c = await phone.account(user="1003")
+            b.on(AsyncPhone.Incoming)(lambda e: e.call.answer(media="echo"))
+            call = await phone.dial(b.uri)
+            await call.answered(timeout=5)
+            port = c.settings.local_port
+
+            await c.close()  # idle account: the call between a and b goes on
+            await asyncio.sleep(0.3)
+            self.assertEqual(call.state, "CONFIRMED")
+            free = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            free.bind(("0.0.0.0", port))  # noqa: S104 - its SIP port is free again
+            free.close()
+            with self.assertRaises(PhoneError):
+                await c.dial(phone.uri)  # a closed account is not open
+
+            again = await phone.account(user="1003")  # same id, same port
+            self.assertEqual(again.settings.local_port, port)
+
+            await b.close()  # an account in a call: the call ends
+            await call.ended(timeout=5)
+            again.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+            async with phone.call(again.uri) as second:  # the phone still works
+                self.assertEqual(second.state, "CONFIRMED")
+            self.assertEqual(phone.errors, [])
+
+
 class SyncPhoneTest(unittest.TestCase):
     def test_same_api_without_await(self):
         with Phone(local("1001", "a", 46000), limits=Limits(max_calls=4)) as phone:
@@ -665,8 +754,12 @@ class SipSettingsTest(unittest.IsolatedAsyncioTestCase):
         entering = asyncio.ensure_future(AsyncPhone(settings).__aenter__())
         request = await registrar.receive()
         registrar.answer(request, 403)
-        with self.assertRaises(RegistrationFailed):
+        with self.assertRaises(RegistrationFailed) as refused:
             await entering
+        self.assertIsInstance(refused.exception, AuthFailed)  # 403: credentials
+        self.assertEqual(
+            (refused.exception.kind, refused.exception.code), ("auth", 403)
+        )
         lines = request[0]
         self.assertEqual(lines[0].split()[0], "REGISTER")
         self.assertIn("Expires: 60", lines)

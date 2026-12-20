@@ -2,6 +2,9 @@
 
 ## 2026-12-19
 
+- Did: phase 1 of RFC 0001, first part: `phone.capabilities()`, structured errors (`kind`, `native`, subclasses of `PhoneError`) and `account.close()` for one account. Why: an application needs to ask what the build can do and to tell errors apart without parsing messages.
+- Did: tried the rename to sonare (`sonare-core` on PyPI, module and command `sonare`) and reverted it at the owner's request; it will be done later. `sonare-core` and `sonare` were free on PyPI; no trademark search.
+- Left: phase 1 still has cancellation, the sync `Phone` stop, typing, the settings table and third-party notices.
 - Did: an audit of the library's real state and a phased roadmap, in [RFC 0001](rfc/0001-communication-sdk.md). Why: the planned consumers (softphone, SIP Studio, Voice AI SDK) need an SDK, not only a test phone.
 - Did: branch `dev` and PR 1 with the macOS arm64 wheel build (`build_pjsip.sh` without GNU-only tools, `setup.py`, cibuildwheel, `release.yml`).
 - Checked: `build_pjsip.sh` rebuilt on Linux with the ported script; the account and DID tests pass. The macOS CI had not finished.

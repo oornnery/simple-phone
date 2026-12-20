@@ -38,6 +38,7 @@ class Account(pj.Account):
         self.endpoint = endpoint
         self.config = config
         self.account_id = config.account_id
+        self.transport_id = None  # its own SIP transport (Endpoint.open_account)
         self.password = password
         self.registered = False
         self.buddies: dict[str, Buddy] = {}  # uri -> Buddy

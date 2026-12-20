@@ -18,7 +18,7 @@ Read the reference before you use a method or option this page does not show: th
 
 - `AsyncPhone` is one SIP account on one PJSIP endpoint. `async with phone:` starts PJSIP and registers (or raises `RegistrationFailed`); leaving it hangs up every call, unregisters and stops.
 - `Phone` is the same API without `await`, for scripts and notebooks.
-- One phone per process: PJSIP is a native singleton, and a second open `AsyncPhone` or `Phone` raises. More accounts go on the same phone with `phone.account(...)`; more endpoints need more processes.
+- One phone per process: PJSIP is a native singleton, and a second open `AsyncPhone` or `Phone` raises. More accounts go on the same phone with `phone.account(...)`; more endpoints need more processes. `await account.close()` removes one account and leaves the rest running.
 - A `Call` comes from `phone.dial()`, `phone.call()`, `phone.incoming()` or an `Incoming` event.
 - Everything that happens is a typed event (a dataclass): handle it with `@phone.on(Type, field=value)`, stream it with `async for e in phone.events(Type)` / `call.events(Type)`, or wait for one with `call.wait_for(Type, predicate, timeout=...)`.
 - After the call, `call.report` holds the result: `answered`, `code`, `connected_seconds`, `mos`, `stats`, `amd`, and everything else in `report.raw`.
@@ -124,7 +124,7 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 |---|---|
 | `server`, `user`, `port`, `domain`, `proxy`, `auth_user` | Where and as whom to register |
 | `register=False` | A trunk authenticated by IP, or local accounts |
-| `transport` | `udp` (default), `tcp`, `tls` (the published wheels have no TLS: it raises `PhoneError`) |
+| `transport` | `udp` (default), `tcp`, `tls` (the published wheels have no TLS: it raises `TransportError`; check `(await phone.capabilities()).tls`) |
 | `local_port`, `rtp_port` | SIP port (5070) and the first of 100 RTP ports (40000); each extra account takes the next free SIP port |
 | `media` + `wav` | What a call sends: `silent` (default), `echo`, `wav`, `mic` |
 | `record`, `speaker` | Save received audio to a WAV; play it on the sound card |
@@ -192,6 +192,8 @@ await phone.subscribe("1002")  # Presence events; dialog=True for BLF
 - **Raw PJSUA2** is available as `from simple_phone import pjsua2 as pj`, but stay on the API unless a feature is missing: PJSUA2 objects must be touched only from the engine thread, and a wrong lifetime crashes the process.
 
 ## When something fails
+
+Catch by kind, never by message: every error is a `PhoneError` with a stable `kind` and, when PJSIP raised it, `native.status`. `PortInUse`, `TransportError` (e.g. TLS missing from the build), `AuthFailed` (REGISTER 401/403/407), `DeviceError`, `CapacityError`, `CallEnded` (an action on a finished call), `CallFailed`, `WaitTimeout`. `await phone.capabilities()` tells TLS, SRTP, video, codecs and limits before you try. The table is in [references/api.md](references/api.md).
 
 1. Run `simple-phone doctor --server ... --user ...`: versions, codecs, audio devices, NAT, REGISTER and an OPTIONS ping, in one go.
 2. Add `--trace` (every SIP message) and `--stats` (RTP counters as they happen) to the failing `call`, or in Python read `call.trace.flow()` (`['INVITE', '100', '180', '200', 'ACK', ...]`) and `call.history`.

@@ -152,3 +152,13 @@ void routeIncomingByTransport()
     pjsua_var.ua_cfg.cb.on_acc_find_for_incoming = &simple_phone_find_acc;
 }
 %}
+
+%inline %{
+// What this build of PJSIP was compiled with: phone.capabilities() reports
+// it, so an application can tell before it tries (TLS, SRTP, video).
+bool buildHasTls() { return PJSIP_HAS_TLS_TRANSPORT != 0; }
+bool buildHasSrtp() { return PJMEDIA_HAS_SRTP != 0; }
+bool buildHasVideo() { return PJMEDIA_HAS_VIDEO != 0; }
+int buildMaxCalls() { return PJSUA_MAX_CALLS; }
+int buildMaxAccounts() { return PJSUA_MAX_ACC; }
+%}

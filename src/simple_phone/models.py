@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 from dataclasses import dataclass
 
 from .core.config import MAX_CALLS
@@ -9,15 +10,24 @@ from .core.config import Config as Settings
 
 __all__ = [
     "Amd",
+    "AuthFailed",
+    "CallEnded",
     "CallFailed",
+    "Capabilities",
+    "CapacityError",
+    "DeviceError",
     "Limits",
+    "MediaError",
+    "Native",
     "PhoneError",
     "PoolTimeout",
+    "PortInUse",
     "RegistrationFailed",
     "Report",
     "Settings",
     "Stats",
     "Timeouts",
+    "TransportError",
     "WaitTimeout",
 ]
 
@@ -55,18 +65,117 @@ class Timeouts:
 # -- errors --
 
 
+@dataclass(frozen=True)
+class Native:
+    """The PJSIP error behind a PhoneError."""
+
+    status: int  # pj_status_t, e.g. 171060 (PJSIP_EUNSUPTRANSPORT)
+    title: str  # the PJSIP call that failed
+    reason: str  # PJSIP's own text
+
+
 class PhoneError(Exception):
-    pass
+    """Every error of the library. `kind` is a stable name for the family
+    (compare it, or catch the subclass); `native` is the PJSIP error behind
+    it, or None. Wrong settings raise ValueError instead."""
+
+    kind = "error"
+
+    def __init__(self, message="", native: Native | None = None):
+        super().__init__(message)
+        self.native = native
+
+
+class TransportError(PhoneError):
+    """A SIP transport: unsupported in this build (TLS), TLS handshake,
+    name resolution, network."""
+
+    kind = "transport"
+
+
+class PortInUse(TransportError):
+    """Another program (or account) already has the SIP or RTP port."""
+
+    kind = "port"
+
+
+class CapacityError(PhoneError):
+    """A limit of this process: too many calls, accounts or media ports."""
+
+    kind = "capacity"
+
+
+class MediaError(PhoneError):
+    """Codecs, WAV files, the conference bridge, streams."""
+
+    kind = "media"
+
+
+class DeviceError(MediaError):
+    """A sound card: no such device, it cannot open, it went away."""
+
+    kind = "device"
+
+
+class CallEnded(PhoneError):
+    """The call is over: nothing more can be done on it."""
+
+    kind = "ended"
 
 
 class RegistrationFailed(PhoneError):
+    kind = "registration"
+
     def __init__(self, code, reason):
         super().__init__(f"REGISTER rejected: {code} {reason}")
         self.code, self.reason = code, reason
 
 
+class AuthFailed(RegistrationFailed):
+    """REGISTER refused for its credentials (401, 403 or 407)."""
+
+    kind = "auth"
+
+
+def registration_failed(code, reason) -> RegistrationFailed:
+    kind = AuthFailed if code in (401, 403, 407) else RegistrationFailed
+    return kind(code, reason)
+
+
+# PJSIP status codes come in blocks of 50000 (pj/errno.h and each library's).
+_OS_ERRORS = 120000  # PJ_ERRNO_START_SYS: 120000 + the OS's errno
+_FAMILIES = (
+    ((70003, 70003), CapacityError),  # PJ_ETOOMANYCONN
+    ((70010, 70011), CapacityError),  # PJ_ETOOMANY, PJ_EBUSY
+    ((70018, 70018), TransportError),  # PJ_ERESOLVE
+    ((171060, 171065), TransportError),  # PJSIP_EUNSUPTRANSPORT ... ETPNOTAVAIL
+    ((171160, 171173), TransportError),  # PJSIP_TLS_*
+    ((220000, 269999), MediaError),  # PJMEDIA
+    ((370000, 419999), TransportError),  # PJNATH: STUN, TURN, ICE
+    ((420000, 469999), DeviceError),  # PJMEDIA audio devices
+)
+
+
+def phone_error(exc) -> PhoneError:
+    """The PhoneError for an error that came from the engine thread."""
+    status = getattr(exc, "status", None)
+    if status is None:
+        return PhoneError(str(exc))
+    native = Native(status, exc.title, exc.reason)
+    kind = PhoneError
+    if status == _OS_ERRORS + errno.EADDRINUSE:
+        kind = PortInUse
+    else:
+        for (low, high), family in _FAMILIES:
+            if low <= status <= high:
+                kind = family
+    return kind(str(exc), native)
+
+
 class CallFailed(PhoneError):
     """The call ended before what you were waiting for."""
+
+    kind = "call"
 
     def __init__(self, code, reason, waiting_for):
         super().__init__(f"{code} {reason} (waiting for {waiting_for})")
@@ -74,6 +183,8 @@ class CallFailed(PhoneError):
 
 
 class WaitTimeout(PhoneError, TimeoutError):
+    kind = "timeout"
+
     def __init__(self, waiting_for, timeout, state=None):
         where = f" (state {state})" if state else ""
         super().__init__(f"{waiting_for}: nothing within {timeout:g}s{where}")
@@ -83,8 +194,27 @@ class WaitTimeout(PhoneError, TimeoutError):
 class PoolTimeout(WaitTimeout):
     """No free call slot (Limits.max_calls) within Timeouts.pool."""
 
+    kind = "capacity"
+
 
 # -- results: plain views over the core dicts (`raw` keeps everything) --
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    """What this install can do (phone.capabilities()): it differs by
+    platform and by how PJSIP was built."""
+
+    version: str  # simple-phone
+    pjsip_version: str
+    platform: str  # sys.platform: linux, win32, darwin
+    transports: tuple[str, ...]  # of Settings.transport: udp, tcp and maybe tls
+    tls: bool
+    srtp: bool
+    video: bool
+    codecs: tuple[str, ...]  # e.g. "PCMA/8000/1", in priority order
+    max_calls: int  # per process
+    max_accounts: int
 
 
 @dataclass

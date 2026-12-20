@@ -388,6 +388,19 @@ class Endpoint:
         for key in changes:
             setattr(config, key, getattr(updated, key))
 
+    def capabilities(self):
+        tls = pj.buildHasTls()
+        return {
+            "pjsip_version": self.lib.libVersion().full,
+            "transports": ("udp", "tcp", "tls") if tls else ("udp", "tcp"),
+            "tls": tls,
+            "srtp": pj.buildHasSrtp(),
+            "video": pj.buildHasVideo(),
+            "codecs": tuple(c.codecId for c in self.lib.codecEnum2()),
+            "max_calls": pj.buildMaxCalls(),
+            "max_accounts": pj.buildMaxAccounts(),
+        }
+
     def devices(self):
         # The id is the position in this list, as setCaptureDev() takes it.
         # AudioDevInfo.id is a pjmedia_aud_dev_index, which SWIG returns as
@@ -512,6 +525,7 @@ class Endpoint:
         )
         native = self.account_config(opt, password, transport_id)
         account = Account(self, opt, password)
+        account.transport_id = transport_id
         self.accounts[opt.account_id] = account
         try:
             account.create(native)
@@ -522,6 +536,39 @@ class Endpoint:
                 self.lib.transportClose(transport_id)
             raise
         return opt.account_id
+
+    def close_account(self, account_id, wait=5):
+        """Remove one account: end its calls, unregister, free its SIP port.
+        The other accounts and their calls go on."""
+        account = self.accounts.get(account_id)
+        if account is None:
+            return
+        if account.transport_id == self.transport_id:
+            raise ValueError("The first account closes with the phone")
+        calls = [c for c in self.calls.values() if c.account_id == account_id]
+        for call in calls:
+            if not call.ended_at and call.getId() >= 0:
+                try:
+                    call.end()
+                except pj.Error as error:
+                    self.warn(error.info())
+        deadline = time.monotonic() + wait
+        while any(not c.ended_at for c in calls) and time.monotonic() < deadline:
+            self.poll()
+        self.reap()
+        call = calls = None  # no local keeps a native call past gc.collect()
+        try:
+            account.drop_buddies()
+            if account.registered:
+                account.setRegistration(False)
+                self.poll(0.1)
+            account.shutdown()
+        except pj.Error as error:
+            self.warn(error.info())
+        del self.accounts[account_id]
+        transport_id, account = account.transport_id, None
+        gc.collect()
+        self.lib.transportClose(transport_id)
 
     def account_for(self, account_id=None):
         account = self.accounts[account_id] if account_id else self.account
