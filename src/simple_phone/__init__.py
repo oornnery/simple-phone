@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "simple_phone.models",
     "simple_phone.phone",
     "simple_phone.sync",
+    "simple_phone.trace",
 ]
 
 from ._native import pjsua2
@@ -34,6 +35,7 @@ from .models import (
     DeviceError,
     Limits,
     MediaError,
+    Metric,
     Native,
     PhoneError,
     PoolTimeout,
@@ -48,6 +50,7 @@ from .models import (
 )
 from .phone import AsyncPhone
 from .sync import Phone
+from .trace import Trace, redact
 from .version import __version__
 
 __all__ = [
@@ -64,6 +67,7 @@ __all__ = [
     "Event",
     "Limits",
     "MediaError",
+    "Metric",
     "Native",
     "Phone",
     "PhoneError",
@@ -75,8 +79,10 @@ __all__ = [
     "Settings",
     "Stats",
     "Timeouts",
+    "Trace",
     "TransportError",
     "WaitTimeout",
     "__version__",
     "pjsua2",
+    "redact",
 ]

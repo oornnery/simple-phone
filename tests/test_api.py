@@ -1,14 +1,19 @@
+import array
 import asyncio
 import contextlib
+import copy
 import dataclasses
 import errno
 import inspect
+import json
 import re
 import socket
+import struct
 import sys
 import tempfile
 import time
 import unittest
+import wave
 import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -28,6 +33,7 @@ from simple_phone import (
     PortInUse,
     RegistrationFailed,
     Settings,
+    Stats,
     Timeouts,
     TransportError,
     WaitTimeout,
@@ -35,7 +41,7 @@ from simple_phone import (
 from simple_phone.core.call import Call as Native
 from simple_phone.core.config import MAX_ACCOUNTS, MAX_CALLS, NEXT_CALL
 from simple_phone.core.profiles import ENDPOINT_FIELDS
-from simple_phone.media import noise, save_wav, silence
+from simple_phone.media import noise, rms, save_wav, silence, tone
 
 API_DOC = Path(__file__).parents[1] / "docs/api.md"
 
@@ -85,11 +91,11 @@ class SlowPeer:
                 self.seen.add(call_id)
                 return lines, address
 
-    def answer(self, request, code):
+    def answer(self, request, code, *headers):
         lines, address = request
         names = ("via", "v", "from", "f", "to", "t", "call-id", "i", "cseq")
         echo = [x for x in lines if x.split(":")[0].strip().lower() in names]
-        status = [f"SIP/2.0 {code} Test", *echo, "Content-Length: 0", "", ""]
+        status = [f"SIP/2.0 {code} Test", *echo, *headers, "Content-Length: 0", "", ""]
         self.sock.sendto("\r\n".join(status).encode(), address)
 
 
@@ -821,6 +827,225 @@ class CancellationTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn(incoming.state, ("EARLY", "INCOMING", "CONFIRMED"))
             await call.hangup()  # answered or still ringing: it ends cleanly
             await self.idle()
+
+
+class EvidenceTest(unittest.IsolatedAsyncioTestCase):
+    """Two-way recording, the report, and the evidence of a call."""
+
+    async def asyncSetUp(self):
+        self.phone = AsyncPhone(local("1001", "a", 46000), limits=Limits(max_calls=8))
+        await self.phone.__aenter__()
+        self.addAsyncCleanup(self.phone.close)
+        self.other = await self.phone.account(local("1002", "b", 46200))
+        self.folder = Path(tempfile.mkdtemp())
+
+    def channels(self, path):
+        """RMS of each channel in 100 ms blocks, and the length in seconds."""
+        with wave.open(str(path)) as file:
+            count, rate = file.getnchannels(), file.getframerate()
+            data = array.array("h", file.readframes(file.getnframes()))
+        step = rate // 10
+        levels = [
+            [rms(side[i : i + step].tobytes()) for i in range(0, len(side), step)]
+            for side in (data[c::count] for c in range(count))
+        ]
+        return levels, len(data) / count / rate
+
+    async def answer_with(self, **media):
+        self.other.on(AsyncPhone.Incoming)(lambda e: e.call.answer(**media))
+
+    async def test_recording_both_sides(self):
+        path = self.folder / "stereo.wav"
+        await self.answer_with()  # the far end is silent
+        hiss = save_wav(self.folder / "noise.wav", noise(10))
+        async with self.phone.call(self.other.uri) as call:
+            await call.send("wav", hiss, loop=True)
+            await call.record(path, mix="stereo")  # already sending
+            await asyncio.sleep(1)
+            await call.mute()  # the far end hears nothing, nor does the file
+            await asyncio.sleep(1)
+            await call.mute(False)
+            await call.record(None)
+            mixed = self.folder / "both.wav"
+            await call.record(mixed, mix="both")
+            await asyncio.sleep(0.7)
+            with self.assertRaises(ValueError):
+                await call.record(path, mix="left")
+        (received, sent), seconds = self.channels(path)
+        self.assertAlmostEqual(seconds, 2, delta=0.4)
+        self.assertLess(max(received), 50)
+        self.assertGreater(max(sent[2:8]), 300)
+        self.assertLess(max(sent[13:18]), 50)
+        (both,), seconds = self.channels(mixed)
+        self.assertGreater(seconds, 0.5)  # closed by the hangup
+        self.assertGreater(max(both), 300)
+
+    async def test_recording_from_the_settings_and_the_default(self):
+        hiss = save_wav(self.folder / "noise.wav", noise(10))
+        await self.answer_with(media="wav", wav=str(hiss))
+        stereo, plain = self.folder / "s.wav", self.folder / "p.wav"
+        await self.phone.configure(record=str(stereo), record_mix="stereo")
+        async with self.phone.call(self.other.uri) as call:
+            await call.play(save_wav(self.folder / "beep.wav", tone(1000, 0.5)))
+        (received, sent), _ = self.channels(stereo)
+        self.assertGreater(max(received), 300)
+        self.assertGreater(max(sent), 300)  # play() is sent audio too
+        await self.phone.configure(record=str(plain), record_mix="received")
+        async with self.phone.call(self.other.uri) as call:
+            await call.send("wav", str(hiss), loop=True)
+            await asyncio.sleep(0.5)
+        self.assertEqual(len(self.channels(plain)[0]), 1)
+
+    async def test_who_ended_the_call_and_why(self):
+        ends = []
+        self.other.on(Call.Ended)(lambda e: ends.append(e.report))
+
+        async def ended(call):
+            report = await call.ended(timeout=5)
+            await until(lambda: ends)
+            far = ends.pop()
+            return (report.ended_by, report.end_reason, far.ended_by, far.end_reason)
+
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            if behaviour == "reject":
+                await event.call.reject(486)
+            elif behaviour != "ring":
+                await event.call.answer()
+                if behaviour == "hangup":
+                    await asyncio.sleep(0.3)
+                    await event.call.hangup()
+
+        behaviour = "answer"
+        async with self.phone.call(self.other.uri) as call:
+            pass
+        self.assertEqual(await ended(call), ("local", "hangup", "remote", "hangup"))
+        self.assertGreaterEqual(call.report.pdd_seconds, 0)
+        self.assertLessEqual(call.report.pdd_seconds, call.report.answer_time_seconds)
+        behaviour = "hangup"
+        call = await self.phone.dial(self.other.uri)
+        self.assertEqual(await ended(call), ("remote", "hangup", "local", "hangup"))
+        behaviour = "reject"
+        call = await self.phone.dial(self.other.uri)
+        self.assertEqual(await ended(call), ("remote", "rejected", "local", "rejected"))
+        behaviour = "ring"
+        call = await self.phone.dial(self.other.uri)
+        await call.wait_for(Call.StateChanged, lambda e: e.state == "EARLY")
+        await call.hangup()
+        self.assertEqual(
+            await ended(call), ("local", "cancelled", "remote", "cancelled")
+        )
+
+    async def test_nobody_answers_is_the_network(self):
+        await self.phone.close()
+        silent = SlowPeer()
+        self.addCleanup(silent.sock.close)
+        settings = replace(local("1001", "a", 46000), sip_timeout_ms=1000)
+        async with AsyncPhone(settings) as phone:
+            report = await (await phone.dial(silent.uri)).ended(timeout=8)
+            self.assertEqual(
+                (report.ended_by, report.end_reason), ("network", "timeout")
+            )
+            self.assertIsNone(report.pdd_seconds)
+
+    async def test_the_cause_the_far_end_gives(self):
+        peer = SlowPeer()
+        self.addCleanup(peer.sock.close)
+        call = await self.phone.dial(peer.uri)
+        peer.answer(await peer.receive(), 486, "Reason: Q.850;cause=17")
+        report = await call.ended(timeout=5)
+        self.assertEqual((report.ended_by, report.end_reason), ("remote", "rejected"))
+        self.assertEqual(report.end_cause, "Q.850;cause=17")
+
+    async def test_report_metrics_and_json(self):
+        await self.answer_with(media="echo")
+        async with self.phone.call(self.other.uri) as call:
+            await call.wait_for(Call.Stats, lambda e: e.stats.rx_packets >= 20)
+        metrics = call.report.stats.metrics
+        self.assertEqual(metrics["rx_loss_percent"].source, "local")
+        self.assertEqual(metrics["rx_loss_percent"].value, 0)
+        self.assertEqual(metrics["tx_lost"].source, "remote")
+        data = json.loads(call.report.to_json())
+        self.assertEqual(
+            (data["ended_by"], data["end_reason"], data["codec"]),
+            ("local", "hangup", "PCMA"),
+        )
+        self.assertEqual(data["metrics"]["rx_packets"]["unit"], "packets")
+        self.assertEqual(data["raw"]["call_id"], call.call_id)
+        # no RTP and no RTCP from the far end: no sample, not a zero
+        raw = copy.deepcopy(call.report.stats.raw)
+        raw["rx"] |= {"packets": 0, "lost_packets": 0, "jitter_ms": None}
+        raw["tx"] |= {"rtcp_updates": 0, "lost_packets": 0}
+        raw |= {"rtt_ms": None, "mos_estimated": None}
+        empty = Stats.parse([raw]).metrics
+        missing = {name for name, metric in empty.items() if metric.value is None}
+        self.assertEqual(set(empty) - missing, {"rx_packets", "tx_packets"})
+
+    async def test_trace_is_saved_without_secrets(self):
+        await self.phone.close()
+        settings = replace(local("1001", "a", 46000), ice=True)
+        async with AsyncPhone(settings) as phone:
+            other = await phone.account(user="1002")
+            other.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+            async with phone.call(other.uri) as call:
+                pass
+        key = re.search(r"a=ice-pwd:(\S+)", call.trace[0].raw)[1]
+        text = call.trace.save(self.folder / "call.txt").read_text()
+        self.assertIn("INVITE (SDP)", text.splitlines()[0])
+        self.assertNotIn(key, text)
+        self.assertIn(key, call.trace.text(redact_secrets=False))
+        packets, notes = read_pcapng(call.trace.save(self.folder / "call.pcapng"))
+        self.assertIn(b"not captured on the wire", notes)
+        self.assertEqual(len(packets), len(call.trace))
+        self.assertNotIn(key.encode(), b"".join(p[4] for p in packets))
+        source, sport, target, dport, payload = packets[0]
+        self.assertEqual((sport, dport), (5090, 5091))
+        self.assertTrue(payload.startswith(b"INVITE "))
+        body = payload.split(b"\r\n\r\n", 1)[1]
+        length = re.search(rb"Content-Length:\s*(\d+)", payload)[1]
+        self.assertEqual(int(length), len(body))  # it follows what was removed
+
+    def test_redact(self):
+        head = (
+            "REGISTER sip:pbx SIP/2.0\r\n"
+            'Authorization: Digest username="1001", nonce="n", response="dead", '
+            'cnonce="beef"\r\n'
+            "Proxy-Authorization: Basic MTAwMTpzZWNyZXQ=\r\n"
+            "Contact: <sip:1001:hunter2@10.0.0.9:5070>\r\n\r\n"
+        )
+        clean = simple_phone.redact(head)
+        for secret in ("dead", "beef", "MTAwMTpzZWNyZXQ=", "hunter2"):
+            self.assertNotIn(secret, clean)
+        for kept in ('username="1001"', 'nonce="n"', "sip:1001:", "@10.0.0.9:5070"):
+            self.assertIn(kept, clean)
+
+
+def read_pcapng(path):
+    """([(source, port, target, port, payload)], bytes of the header block)."""
+    data, at, packets, notes = path.read_bytes(), 0, [], b""
+    while at < len(data):
+        kind, size = struct.unpack_from("<II", data, at)
+        assert struct.unpack_from("<I", data, at + size - 4)[0] == size
+        if kind == 0x0A0D0D0A:
+            notes = data[at : at + size]
+        elif kind == 6:
+            length = struct.unpack_from("<I", data, at + 20)[0]
+            packet = data[at + 28 : at + 28 + length]
+            assert packet[0] == 0x45 and sum_16(packet[:20]) == 0xFFFF
+            sport, dport, udp, _ = struct.unpack_from("!HHHH", packet, 20)
+            pseudo = packet[12:20] + struct.pack("!HH", 17, udp)
+            assert sum_16(pseudo + packet[20:]) == 0xFFFF  # checksums hold
+            packets.append((packet[12:16], sport, packet[16:20], dport, packet[28:]))
+        at += size
+    return packets, notes
+
+
+def sum_16(data):
+    data += b"\0" * (len(data) % 2)
+    total = sum(struct.unpack(f"!{len(data) // 2}H", data))
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    return total
 
 
 class SyncPhoneTest(unittest.TestCase):

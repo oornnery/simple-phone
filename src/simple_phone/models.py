@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import errno
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
 
 from .core.config import MAX_CALLS
 from .core.config import Config as Settings
@@ -236,6 +237,15 @@ class Amd:
         )
 
 
+@dataclass(frozen=True)
+class Metric:
+    """One RTP measure, and who made it."""
+
+    value: float | None  # None: no sample
+    unit: str
+    source: str  # "local": measured here; "remote": from the far end's RTCP
+
+
 @dataclass
 class Stats:
     codec: str
@@ -249,6 +259,34 @@ class Stats:
     rtt_ms: float | None  # mean
     jitter_buffer_ms: int | None  # average delay in the jitter buffer
     raw: dict
+
+    @property
+    def metrics(self) -> dict[str, Metric]:
+        """Every measure with its unit and who made it. Loss and jitter of
+        what we sent are the far end's word (RTCP): None without it."""
+        rx, tx = self.raw["rx"], self.raw["tx"]
+        heard = rx["packets"] > 0  # something arrived to be measured
+        told = tx["rtcp_updates"] > 0  # the far end reported at least once
+        tx_jitter = (tx.get("jitter_ms") or {}).get("mean")
+        tx_lost = tx["lost_packets"] if told else None
+        tx_loss = _share(tx_lost, tx["packets"] - tx_lost) if told else None
+        rx_loss = _share(rx["lost_packets"], rx["packets"])
+        buffer = self.jitter_buffer_ms if heard else None
+        return {
+            "mos": Metric(self.mos, "MOS", "local"),  # estimated, E-model
+            "rtt_ms": Metric(self.rtt_ms, "ms", "local"),
+            "rx_packets": Metric(rx["packets"], "packets", "local"),
+            "rx_lost": Metric(
+                rx["lost_packets"] if heard else None, "packets", "local"
+            ),
+            "rx_loss_percent": Metric(rx_loss, "%", "local"),
+            "rx_jitter_ms": Metric(self.jitter_ms, "ms", "local"),
+            "jitter_buffer_ms": Metric(buffer, "ms", "local"),
+            "tx_packets": Metric(tx["packets"], "packets", "local"),
+            "tx_lost": Metric(tx_lost, "packets", "remote"),
+            "tx_loss_percent": Metric(tx_loss, "%", "remote"),
+            "tx_jitter_ms": Metric(tx_jitter if told else None, "ms", "remote"),
+        }
 
     @classmethod
     def parse(cls, streams) -> Stats | None:
@@ -272,6 +310,11 @@ class Stats:
         )
 
 
+def _share(lost, received):
+    total = lost + received
+    return round(100 * lost / total, 2) if total else None
+
+
 @dataclass
 class Report:
     answered: bool
@@ -282,6 +325,26 @@ class Report:
     amd: Amd | None
     stats: Stats | None
     raw: dict
+    pdd_seconds: float | None = None  # INVITE to ringing; None for incoming
+    ended_by: str | None = None  # local, remote or network
+    # hangup, cancelled (before the answer), rejected, timeout, transport
+    end_reason: str | None = None
+    end_cause: str | None = None  # the far end's Reason header, as received
+
+    def to_dict(self) -> dict:
+        """The report as plain values: the fields, `metrics` and `raw`."""
+        fields = {k: v for k, v in vars(self).items() if k not in ("stats", "raw")}
+        metrics = self.stats.metrics if self.stats else {}
+        return {
+            **fields,
+            "amd": self.amd.raw if self.amd else None,
+            "codec": self.stats.codec if self.stats else None,
+            "metrics": {name: asdict(metric) for name, metric in metrics.items()},
+            "raw": self.raw,
+        }
+
+    def to_json(self, indent=2) -> str:
+        return json.dumps(self.to_dict(), indent=indent, default=str)
 
     @property
     def mos(self) -> float | None:
@@ -298,4 +361,8 @@ class Report:
             amd=Amd.parse(report["amd"]) if report.get("amd") else None,
             stats=Stats.parse(report.get("streams")),
             raw=report,
+            pdd_seconds=report.get("pdd_seconds"),
+            ended_by=report.get("ended_by"),
+            end_reason=report.get("end_reason"),
+            end_cause=report.get("end_cause"),
         )

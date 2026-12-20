@@ -6,6 +6,9 @@
 - Did: `simple-phone devices` and `doctor` without a server bind any free SIP port; the command tests dial from 5089. Why: they failed whenever another phone on the machine held 5070.
 - Checked: `tests/test_api.py` 46 tests pass, among them `CancellationTest` (cancel at 0, 2, 20 and 200 ms into each action) and the tests that compare the docs' table with `Settings`; `tests/test_cli.py` 20 pass with another phone on 5070.
 - Bug: the Windows wheel job died with 0xC00000FD (stack overflow) → a native call destroyed after `libDestroy()`: PJLIB's assert calls `pj_thread_local_get(-1)`, which asserts again, without end. A test held the object, and so did any error raised inside the core, through its traceback → no native object leaves the engine thread, errors included → the engine clears the frames of an error before handing it over; `test_a_kept_error_does_not_keep_the_native_call`.
+- Did: phase 2 of RFC 0001. Recording of both sides (`record_mix`), who ended a call and why, PDD, the source of each metric, `to_json()`, `trace.save()` as text or pcapng without secrets, sound devices that change or fail during a call (`DeviceLost`), and `--record-mix` and `--save-trace` on the command line.
+- Checked: `EvidenceTest` (8 tests, real calls on 127.0.0.1: channels of the WAV measured, pcapng read back with its checksums) and the device swap and loss on ALSA null devices. The capture was not opened in Wireshark, and no real card was unplugged: the loss is simulated with PJMEDIA's own event.
+- Bug: with ICE, the INVITE we sent was missing from the ladder → it leaves after `dial()` returned, when nothing claimed the SIP logged before the Call-ID was known → the first event that names the call claims it; `test_trace_is_saved_without_secrets`.
 - Left: G.722.1 is compiled into the wheels and Polycom licenses its patents under its own (royalty-free) agreement: the owner should decide whether to keep that codec.
 
 ## 2026-12-19

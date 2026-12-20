@@ -34,7 +34,7 @@ The most used settings:
 | `transport` | `udp`, `tcp`, `tls`. The published wheels are built without TLS: `tls` raises `PhoneError` ("Unsupported transport") (a `TransportError`; ask `phone.capabilities()` first) unless you build with `PJSIP_TLS=1` ([development.md](development.md)) | `udp` |
 | `local_port`, `rtp_port` | Local SIP port; first of 100 RTP ports | 5070, 40000 |
 | `media`, `wav`, `wav_loop` | What a call sends: `silent`, `echo`, `wav`, `mic` | `silent` |
-| `speaker`, `record` | Play received audio; record it to a WAV | off |
+| `speaker`, `record`, `record_mix` | Play received audio; record the call to a WAV, keeping `received` audio, `both` sides mixed, or `stereo` (left received, right sent) | off, off, `received` |
 | `codec` | `auto`, or names such as `PCMA,PCMU,opus` | `auto` |
 | `amd` | Classify who answers outgoing calls | `True` |
 | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | AMD limits; see [docs/cli.md](cli.md#who-answered-amd) | 2500, 2000, 800, 5000, 400, 6 |
@@ -68,9 +68,10 @@ Changing `phone.settings` by hand changes nothing. Each setting is read at one o
 |---|---|---|
 | During a call | `media`, `wav`, `wav_loop` | `await call.send(media, wav, loop=...)` |
 | | `speaker` | `await call.speaker(True)` |
-| | `record` | `await call.record(path)` |
+| | `record`, `record_mix` | `await call.record(path, mix=...)` |
+| | `capture_device`, `playback_device` | `await phone.configure(playback_device=...)`: at once, for every account |
 | | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | `await call.amd(amd_greeting_ms=...)`, for the decisions still to come |
-| From the next call | Those above, and `amd`, `capture_device`, `playback_device`, `text`, `follow_redirects`, `accept_transfers` | `await phone.configure(media="echo", ...)`, for that account. A ringing call also takes `media`, `wav`, `speaker` and `record` in `call.answer(...)` |
+| From the next call | Those above, and `amd`, `text`, `follow_redirects`, `accept_transfers` | `await phone.configure(media="echo", ...)`, for that account. A ringing call also takes `media`, `wav`, `speaker`, `record` and `record_mix` in `call.answer(...)` |
 | When the account opens | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `local_port`, `rtp_port`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi` | `await account.close()`, then `await phone.account(...)` with the new values. Its calls end; the other accounts go on. For the first account, reopen the phone. `register()` and `unregister()` work at any time |
 | When the phone opens | `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `stun_servers`, `qos`, `codec`, `ec_tail`, `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, `rx_drop_pct`, `tx_drop_pct`, `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms`, `compact_headers`, `user_agent`, `log_level`, `stats_interval`, `max_calls` | Leave the `async with` block and open the phone again: every call and account ends. They belong to the process, so every account shares the first phone's values, and an account that asks for another value is refused |
 
@@ -122,8 +123,9 @@ What a call knows:
 |---|---|
 | `state`, `code`, `reason` | Current state (`CALLING`, `EARLY`, `CONFIRMED`, `DISCONNECTED`...) and last SIP status |
 | `trace`, `trace.flow()` | Every SIP message; `['INVITE', '100', '180', '200', 'ACK', ...]` |
+| `trace.ladder()`, `trace.text()`, `trace.save(path)` | One line a message; the messages in full; a file of it. See [Evidence](#evidence) |
 | `history`, `response` | Responses to our INVITE; the final one |
-| `report` | After the call: `answered`, `code`, `connected_seconds`, `mos`, `stats`, `amd`, and everything in `raw` |
+| `report` | After the call: `answered`, `code`, `connected_seconds`, `pdd_seconds`, `ended_by`, `end_reason`, `mos`, `stats`, `amd`, and everything in `raw`. See [The report](#the-report) |
 | `duration` | Seconds connected so far |
 | `dtmf_sent`, `dtmf_received`, `text_received`, `transcript` | What arrived |
 | `timeline` | Every event of the call, in order |
@@ -170,6 +172,7 @@ event = await call.wait_for(Call.Sip, lambda e: e.message.code == 183, timeout=1
 | `AsyncPhone.Mwi` | `waiting`, `body` |
 | `AsyncPhone.Rejected` | `code`, `reason`, `remote_uri` of an INVITE refused before it became a call |
 | `AsyncPhone.Response`, `AsyncPhone.Nat` | Results of `request()` and `nat_type()` |
+| `AsyncPhone.DeviceLost` | `direction` (`capture`, `playback`), `reason`: the sound card failed; see [Sound devices](#sound-devices) |
 | `AsyncPhone.Warning`, `AsyncPhone.Log` | `text` |
 
 `Phone.<Name>` is the same type as `AsyncPhone.<Name>`. To add events of your own, subclass `CallEvent` and call `call.emit(event)`.
@@ -205,7 +208,8 @@ await phone.configure(media="echo")  # default for the next calls
 await call.send("echo")  # also "silent", "mic"
 await call.send("wav", "notice.wav", loop=True)
 await call.play("beep.wav")  # over what is being sent; returns when done
-await call.record("in.wav")  # record(None) stops
+await call.record("in.wav")  # what is received; record(None) stops
+await call.record("both.wav", mix="both")  # or "stereo": left received, right sent
 await call.speaker()  # play received audio on the sound card
 
 await phone.play("key.wav")  # on this phone's speaker, no call needed
@@ -223,6 +227,42 @@ stream.write(pcm)
 async for stats in call.stats():  # RTP statistics, once a second
     ...
 ```
+
+### Sound devices
+
+`await phone.devices()` lists them, and `await phone.configure(capture_device=1, playback_device=2)` chooses, by `id`. There is one sound card per process, so the choice is every account's, and it applies at once: calls in progress move to the new device and their RTP does not stop. A device that does not exist or does not open raises an error, and the old one stays.
+
+When the card fails during a call (a USB headset is unplugged), the phone emits `AsyncPhone.DeviceLost` on the first account and goes on without it: calls stay up, they send silence in place of the microphone, and recordings continue. Nothing is reopened on its own. Call `devices()` for the new list (the ids can change) and `configure()` to choose again. PJSIP reports the failure on Linux (ALSA), macOS and Windows (WMME).
+
+### The report
+
+`call.report`, after the call:
+
+| Field | What |
+|---|---|
+| `answered`, `code`, `reason` | Whether it was answered; the last SIP status |
+| `pdd_seconds` | Post-dial delay: from the INVITE to the first ringing (or to the answer, if it never rang). `None` for incoming calls and when nothing rang |
+| `answer_time_seconds`, `connected_seconds` | From the INVITE to the answer; from the answer to the end |
+| `ended_by` | `local`, `remote`, or `network` when no one did |
+| `end_reason` | `hangup`, `cancelled` (the caller gave up before the answer), `rejected`, `timeout` (no response), `transport` (could not send) |
+| `end_cause` | The far end's `Reason` header, e.g. `Q.850;cause=16`, or `None` |
+| `mos`, `stats`, `amd` | Quality, RTP counters, who answered |
+
+`report.stats.metrics` names each measure with its `value`, `unit` and `source`: `local` was measured here, `remote` is what the far end says in its RTCP (loss and jitter of what we sent). A `value` of `None` means no sample, never zero. `report.to_json()` writes all of it, with `raw`; `report.to_dict()` gives the same as plain values.
+
+### Evidence
+
+```python
+print(call.trace.ladder())  # 0.021  <--  180 Ringing · INVITE  UDP 10.0.0.1:5060
+call.trace.save("call.txt")  # the ladder, then every message in full
+call.trace.save("call.pcapng")  # for Wireshark
+```
+
+Both files leave out passwords and keys: Digest responses, Basic and Bearer credentials, passwords in URIs, SRTP keys and the ICE password. Numbers, names, addresses and message bodies stay, so review a file before you share it. `save(path, redact_secrets=False)` keeps everything. `redact(text)` cleans one message.
+
+The capture is rebuilt from PJSIP's log, not taken from the wire, and says so in its header: times are those of the log, every message is written as one UDP packet even when it went over TCP or TLS, there is no RTP, and a message above 4000 bytes is cut short. Use `tcpdump` when you need proof of what was on the network.
+
+### Stream details
 
 `report.raw` holds the rest. `dtmf_received` lists each digit with `method` and `duration_ms` (`None` when the end of an RFC 4733 digit was lost). `remote_offerer`, `connect_duration_ms` and `total_duration_ms` come from PJSUA. Each entry of `streams` has, besides the counters of `stats`:
 

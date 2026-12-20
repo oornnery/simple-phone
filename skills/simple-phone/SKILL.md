@@ -21,7 +21,7 @@ Read the reference before you use a method or option this page does not show: th
 - One phone per process: PJSIP is a native singleton, and a second open `AsyncPhone` or `Phone` raises. More accounts go on the same phone with `phone.account(...)`; more endpoints need more processes. `await account.close()` removes one account and leaves the rest running.
 - A `Call` comes from `phone.dial()`, `phone.call()`, `phone.incoming()` or an `Incoming` event.
 - Everything that happens is a typed event (a dataclass): handle it with `@phone.on(Type, field=value)`, stream it with `async for e in phone.events(Type)` / `call.events(Type)`, or wait for one with `call.wait_for(Type, predicate, timeout=...)`.
-- After the call, `call.report` holds the result: `answered`, `code`, `connected_seconds`, `mos`, `stats`, `amd`, and everything else in `report.raw`.
+- After the call, `call.report` holds the result: `answered`, `code`, `connected_seconds`, `pdd_seconds`, `ended_by` (`local`, `remote`, `network`), `end_reason`, `mos`, `stats`, `amd`, and everything else in `report.raw`. `report.to_json()` writes it; `report.stats.metrics` says which side measured each value.
 
 ## Core patterns
 
@@ -144,7 +144,7 @@ await call.send("wav", "prompt.wav", loop=True)  # also "silent", "echo", "mic"
 await call.play("beep.wav")  # over what is being sent
 await phone.play("ring.wav")  # on the local speaker; loop=True until cancelled
 # sync Phone: ring = phone.play("ring.wav", loop=True) returns a future; ring.cancel()
-await call.record("in.wav")  # record(None) stops
+await call.record("in.wav")  # received audio; mix="both" or "stereo" adds what we send
 await call.dtmf("123#", method="rfc4733")  # or "info", "inband"
 digits = await call.gather(length=4, timeout=10)  # DTMF received
 async for frame in call.audio():
@@ -190,7 +190,7 @@ await phone.subscribe("1002")  # Presence events; dialog=True for BLF
 - **`wait_for` raises `CallFailed` if the call ends first**, and `WaitTimeout` on timeout. Catch them where a missing event is an expected outcome.
 - **Handlers can be plain functions or `async def`.** An exception in one is logged and kept in `phone.errors`; it does not stop the phone. Check `phone.errors` in tests.
 - **Cancelling is safe.** Cancel the task inside `dial`, `call`, `answer`, `play` or `hangup` (or use `asyncio.timeout()`): no call, player or slot is left behind, and a cancelled `hangup()` still hangs up.
-- **Settings are read at fixed moments.** `await phone.configure(media=...)` changes what the next call reads (media, wav, speaker, record, amd, devices, text); account fields need `account.close()` and `phone.account()` again; process fields (codec, transport, timers) need the phone reopened. The table is in [references/api.md](references/api.md).
+- **Settings are read at fixed moments.** `await phone.configure(media=...)` changes what the next call reads (media, wav, speaker, record, amd, text), and moves the calls in progress to another `capture_device` or `playback_device`; account fields need `account.close()` and `phone.account()` again; process fields (codec, transport, timers) need the phone reopened. The table is in [references/api.md](references/api.md).
 - **No sound card (CI, containers):** use `media="silent"`, `"echo"` or `"wav"`, never `"mic"` or `speaker`.
 - **Raw PJSUA2** is available as `from simple_phone import pjsua2 as pj`, but stay on the API unless a feature is missing: PJSUA2 objects must be touched only from the engine thread, and a wrong lifetime crashes the process.
 
@@ -199,7 +199,7 @@ await phone.subscribe("1002")  # Presence events; dialog=True for BLF
 Catch by kind, never by message: every error is a `PhoneError` with a stable `kind` and, when PJSIP raised it, `native.status`. `PortInUse`, `TransportError` (e.g. TLS missing from the build), `AuthFailed` (REGISTER 401/403/407), `DeviceError`, `CapacityError`, `CallEnded` (an action on a finished call), `CallFailed`, `WaitTimeout`. `await phone.capabilities()` tells TLS, SRTP, video, codecs and limits before you try. The table is in [references/api.md](references/api.md).
 
 1. Run `simple-phone doctor --server ... --user ...`: versions, codecs, audio devices, NAT, REGISTER and an OPTIONS ping, in one go.
-2. Add `--trace` (every SIP message) and `--stats` (RTP counters as they happen) to the failing `call`, or in Python read `call.trace.flow()` (`['INVITE', '100', '180', '200', 'ACK', ...]`) and `call.history`.
+2. Add `--trace` (every SIP message) and `--stats` (RTP counters as they happen) to the failing `call`, or in Python read `call.trace.flow()` (`['INVITE', '100', '180', '200', 'ACK', ...]`) and `call.history`. `call.trace.save("call.txt")` (or `.pcapng`, rebuilt from the log; CLI `--save-trace`) gives a file to hand over, without passwords.
 3. One-way audio: compare `remote_rtp` (from the SDP) with `source_rtp` (where packets really come from) in `report.raw["streams"]`. A difference means NAT; try `stun_servers` or `public_address`, or turn off `contact_rewrite`/`via_rewrite` to see what the SBC does without PJSUA's rewrites.
 4. A dead target takes 32 s to fail with 408. Lower `sip_timeout_ms` (and `sip_t1_ms`) to fail fast.
 

@@ -27,7 +27,7 @@ from itertools import count
 from uuid import uuid4
 
 from .call import Call, E
-from .core.config import MAX_CALLS
+from .core.config import DEVICES, MAX_CALLS
 from .core.engine import Engine
 from .core.profiles import derive_account, load_account, load_profile
 from .events import CallEvents, PhoneEvents
@@ -423,11 +423,15 @@ class AsyncPhone(PhoneEvents):
 
     async def configure(self, **changes) -> None:
         """Settings a call reads when it starts (media, wav, speaker, record,
-        amd and its limits, devices, text, follow_redirects,
-        accept_transfers): from the next call on. The others need the
+        amd and its limits, text, follow_redirects, accept_transfers): from
+        the next call on. capture_device and playback_device change at once,
+        calls in progress included, for every account. The others need the
         account, or the phone, opened again."""
         await self._run(self._endpoint.configure, changes, self.account_id)
         self.settings = replace(self.settings, **changes)
+        shared = {key: changes[key] for key in DEVICES & set(changes)}
+        for phone in self._require().phones.values():
+            phone.settings = replace(phone.settings, **shared)
 
     async def play(self, path, loop=False) -> None:
         """Play a WAV on this phone's speaker, the calls' playback_device
@@ -641,13 +645,17 @@ class _Hub:
         """The Call of a new incoming call, with the SIP logged before it."""
         call = self.calls[ref] = Call(phone, ref, incoming=True)
         self.slots_changed.set()
+        self.claim(phone, call, call_id)
+        return call
+
+    def claim(self, phone, call, call_id):
+        """Give `call` the SIP logged before its Call-ID was known."""
         # (None, Call-ID): its To named no account, e.g. a DID the PBX put there
         held = self.early.pop((phone.account_id, call_id), [])
         held += self.early.pop((None, call_id), [])
         for event in sorted(held, key=lambda e: e.at):
             event = replace(event, account_id=phone.account_id)
             self._deliver(call, for_call(event, phone, call))
-        return call
 
     def dispatch(self, event):
         """A typed event from the core: give it its phone and call."""
@@ -660,6 +668,9 @@ class _Hub:
                 phone._push(replace(event, phone=phone))
             return
         phone = phone or call.phone
+        if event.call_id and call.call_id is None:
+            # with ICE the INVITE leaves after dial(), once the candidates are in
+            self.claim(phone, call, event.call_id)
         events = for_call(event, phone, call)
         self._deliver(call, events)
         for typed in events:

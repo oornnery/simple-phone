@@ -11,7 +11,7 @@ from .._native import pjsua2 as pj
 from ..events import CallEvents as C
 from ..models import Amd
 from .amd import LIMITS, Detector
-from .config import DTMF_DIGITS
+from .config import DTMF_DIGITS, RECORD_MIXES
 from .metrics import (
     DIRECTIONS,
     codec_setting,
@@ -24,6 +24,8 @@ from .metrics import (
     utc_now,
     xr,
 )
+from .recording import Recording
+from .sip import SipMessage
 
 TAP_RATE = 8000  # received audio handed to Python: 16-bit mono, 20 ms frames
 _tokens = count(1)
@@ -161,6 +163,7 @@ class Call(pj.Call):
         self.ref = ref or uuid4().hex[:12]
         self.account_id = account.account_id
         self.pending = call_id != pj.PJSUA_INVALID_ID
+        self.outgoing = not self.pending
         self.sent_tsx = None  # set by onCallTsxState while sendRequest() runs
         self.state = "INCOMING" if self.pending else "CALLING"
         self.held = False
@@ -177,6 +180,9 @@ class Call(pj.Call):
         self.generation = {}
         self.links = []  # bridge connections, also keeps them alive
         self.port = self.player = self.recorder = self.sink = None
+        self.recording = None  # Recording, when it has both directions
+        self.ending = None  # (ended_by, end_reason), once somebody ended it
+        self.end_cause = None  # the Reason header of the BYE or CANCEL
         self.tx = []  # links of the current source (echo, mic, wav)
         self.speaker = None  # link to the playback device, when listening
         self.streams_out = []  # StreamPorts connected to this call (say)
@@ -211,6 +217,42 @@ class Call(pj.Call):
     def emit(self, kind, **fields):
         """A typed event of this call; kind is a CallEvents class."""
         self.endpoint.emit(kind, **{**self.identity(), **fields})
+
+    def hangup(self, prm):
+        """Every way we end a call: hang up, cancel, reject."""
+        if self.ending is None and not self.ended_at:
+            self.ending = ("local", self.end_kind())
+        try:
+            super().hangup(prm)
+        except pj.Error:
+            self.ending = None  # it goes on
+            raise
+
+    def end_kind(self):
+        if self.answered_at:
+            return "hangup"
+        return "cancelled" if self.outgoing else "rejected"
+
+    def who_ended(self, event, code):
+        """(ended_by, end_reason) of a call that ended without hangup()."""
+        source, message = None, None
+        if event.type == pj.PJSIP_EVENT_TSX_STATE:
+            state = event.body.tsxState
+            source = state.type
+            if source == pj.PJSIP_EVENT_RX_MSG:
+                message = SipMessage("RX", "", "", state.src.rdata.wholeMsg)
+        if message is not None:
+            self.end_cause = message.headers.get("reason")
+            if self.answered_at:
+                return "remote", "hangup"
+            return "remote", "rejected" if self.outgoing else "cancelled"
+        if code == 487 and not self.outgoing:
+            return "remote", "cancelled"  # the event is our 487, not their CANCEL
+        if source == pj.PJSIP_EVENT_TRANSPORT_ERROR or code == 503:
+            return "network", "transport"
+        if source == pj.PJSIP_EVENT_TIMER or code == 408:
+            return "network", "timeout"
+        return "local", self.end_kind()  # e.g. replaced by a transfer
 
     def onCallState(self, prm):
         info = self.getInfo()
@@ -253,6 +295,8 @@ class Call(pj.Call):
                     early_media=self.early_media,
                 )
         elif info.state == pj.PJSIP_INV_STATE_DISCONNECTED:
+            if self.ending is None:
+                self.ending = self.who_ended(prm.e, code)
             self.ended_at = time.monotonic()
             # Drop this object now, while the PJSUA slot is still ours.
             self.endpoint.finish(self)
@@ -379,7 +423,19 @@ class Call(pj.Call):
         source.startTransmit(sink)
         link = (source, sink)
         self.links.append(link)
+        recording = self.recording_into(sink)
+        if recording is not None:  # what the call sends is recorded too
+            source.startTransmit(recording.sent)
         return link
+
+    def recording_into(self, sink):
+        """The Recording of the call (this one, or the other of a conference)
+        that sends what reaches the bridge port `sink`, if any."""
+        port = sink.getPortId()
+        for call in (self, *self.endpoint.calls.values()):
+            if call.recording is not None and call.port == port:
+                return call.recording
+        return None
 
     def wire(self, audio):
         config = self.config
@@ -392,14 +448,11 @@ class Call(pj.Call):
             fmt.init(pj.PJMEDIA_FORMAT_PCM, 8000, 1, 20000, 16)
             self.sink.createPort("sink", fmt)
         self.connect(audio, self.sink)
+        if config.record:  # before the sources, so it has what they send
+            self.connect(audio, self.record_sink())
         self.connect_source(audio)
         if config.speaker:
             self.speaker = self.connect(audio, self.devices().getPlaybackDevMedia())
-        if config.record:
-            if self.recorder is None:
-                self.recorder = pj.AudioMediaRecorder()
-                self.recorder.createRecorder(str(config.record))
-            self.connect(audio, self.recorder)
         for stream in self.streams_out:
             self.connect(stream, audio)
         if self.tones is not None:
@@ -438,7 +491,10 @@ class Call(pj.Call):
     def unlink(self, links):
         for source, sink in links:
             if not self.ended_at:
+                recording = self.recording_into(sink)
                 try:
+                    if recording is not None:
+                        source.stopTransmit(recording.sent)
                     source.stopTransmit(sink)
                 except pj.Error:
                     pass
@@ -512,20 +568,52 @@ class Call(pj.Call):
         # Rx: bridge -> call (microphone); Tx: call -> bridge (speaker).
         audio.adjustRxLevel(0 if self.muted else self.microphone_gain)
         audio.adjustTxLevel(self.speaker_gain)
+        if self.recording is not None:  # a muted call records silence as sent
+            level = 0 if self.muted else self.microphone_gain
+            self.recording.sent.adjustRxLevel(level)
 
-    def set_recording(self, path):
+    def record_sink(self):
+        """The port that records what is received, opening the file of
+        config.record if needed: PJMEDIA's own recorder, or a Recording when
+        both directions are wanted."""
+        config = self.config
+        if self.recording is not None:
+            return self.recording.received
+        if self.recorder is None and config.record_mix != "received":
+            self.recording = Recording(config.record, config.record_mix)
+            return self.recording.received
+        if self.recorder is None:
+            self.recorder = pj.AudioMediaRecorder()
+            self.recorder.createRecorder(str(config.record))
+        return self.recorder
+
+    def close_recorder(self):
+        """Finish the file. Its links must be gone, or the call over."""
+        recording, self.recorder, self.recording = self.recording, None, None
+        if recording is not None:
+            destroy_native(recording.received)
+            destroy_native(recording.sent)
+            recording.close()
+
+    def set_recording(self, path, mix="received"):
         if self.port is None:
             raise RuntimeError("No active audio stream")
-        audio = self.getAudioMedia(-1)
-        if self.recorder is not None:
-            self.unlink([link for link in self.links if link[1] is self.recorder])
-            self.recorder = None
-        if path:
-            self.recorder = pj.AudioMediaRecorder()
-            self.recorder.createRecorder(str(path))
-            self.connect(audio, self.recorder)
+        if mix not in RECORD_MIXES:
+            raise ValueError(f"mix must be one of {', '.join(RECORD_MIXES)}")
+        sinks = (self.recorder, self.recording and self.recording.received)
+        self.unlink([x for x in self.links if x[1] in sinks and x[1] is not None])
+        self.close_recorder()
         path = str(path) if path else None
-        self.config = replace(self.config, record=path)
+        self.config = replace(self.config, record=path, record_mix=mix)
+        if not path:
+            return
+        self.connect(self.audio(), self.record_sink())
+        if self.recording is not None:  # what is already being sent
+            for call in self.endpoint.calls.values():
+                for source, sink in call.links:
+                    if sink.getPortId() == self.port:
+                        source.startTransmit(self.recording.sent)
+            self.apply_gain()
 
     def set_amd_limits(self, limits):
         """amd_* limits for this call only; Settings validates them."""
@@ -623,7 +711,8 @@ class Call(pj.Call):
             destroy_native(port)
         for player in [self.player, *self.plays.values()]:
             drop_player(player)
-        self.player = self.recorder = self.tap_port = self.sink = None
+        self.close_recorder()
+        self.player = self.tap_port = self.sink = None
         self.tones, self.speaker, self.tx = None, None, []
         self.plays.clear()
         self.streams_out.clear()
@@ -656,8 +745,9 @@ class Call(pj.Call):
         """Media of an incoming call, before it is answered."""
         if not self.pending:
             raise RuntimeError("Media can only change before answering")
-        if set(changes) - {"media", "wav", "speaker", "record"}:
-            raise ValueError("Only media, wav, speaker and record can change")
+        allowed = ("media", "wav", "speaker", "record", "record_mix")
+        if set(changes) - set(allowed):
+            raise ValueError(f"Only these can change: {', '.join(allowed)}")
         self.config = replace(self.config, **changes)
         self.rewire()  # early media (183) may already be flowing
 
@@ -828,6 +918,13 @@ class Call(pj.Call):
             "answered": self.answered_at is not None,
             "first_early_state_seconds": first.get("EARLY"),
             "answer_time_seconds": first.get("CONFIRMED"),
+            # post-dial delay: INVITE sent to ringing (or answered at once)
+            "pdd_seconds": first.get("EARLY", first.get("CONFIRMED"))
+            if self.outgoing
+            else None,
+            "ended_by": self.ending[0] if self.ending else None,
+            "end_reason": self.ending[1] if self.ending else None,
+            "end_cause": self.end_cause,
             "connected_seconds": (
                 round(end - self.answered_at, 3) if self.answered_at else 0
             ),

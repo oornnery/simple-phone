@@ -19,6 +19,7 @@ from ..models import Report
 from .account import Account
 from .call import Call, add_headers, drop_player
 from .config import (
+    DEVICES,
     MAX_ACCOUNTS,
     MEDIA_PORTS_PER_CALL,
     NEXT_CALL,
@@ -29,6 +30,7 @@ from .profiles import ENDPOINT_FIELDS
 from .sip import dialog_state, parse_trace
 
 DEFAULT_CAPTURE, DEFAULT_PLAYBACK = -1, -2
+LOST_DIRECTION = {1: "capture", 2: "playback"}  # pjmedia_dir
 
 
 @contextlib.contextmanager
@@ -115,6 +117,13 @@ class Library(pj.Endpoint):
             account_id=owner,
         )
 
+    def onMediaEvent(self, prm):
+        # PJSUA2 posts it to the engine thread: the sound card is gone.
+        if self.endpoint is None or prm.ev.type != pj.PJMEDIA_EVENT_AUD_DEV_ERROR:
+            return
+        error = prm.ev.data.audDevError
+        self.endpoint.device_lost(int(error.dir), int(error.status))
+
     def onNatDetectionComplete(self, prm):
         if self.endpoint is not None:
             self.endpoint.emit(
@@ -131,6 +140,7 @@ class Endpoint:
         self.accounts = {}
         self.calls = {}
         self.audio = None
+        self.lost_device = False  # fell back to the null device
         self.local_players = {}  # token: AudioMediaPlayer on the speaker
         self._local_tokens = count(1)
         self.created = False
@@ -340,10 +350,13 @@ class Endpoint:
             or bool(self.local_players)
         )
         capture, playback = self.config.capture_device, self.config.playback_device
-        wanted = (needs_card, mic, capture, playback)
+        if self.lost_device:  # until configure() chooses a device again
+            needs_card = False
+        wanted = (needs_card, mic, capture, playback) if needs_card else (False,)
         if wanted == self.audio:
             return
         devices = self.lib.audDevManager()
+        self.audio = None  # unknown, if what follows fails
         if not needs_card:
             devices.setNullDev()
         else:
@@ -353,6 +366,41 @@ class Endpoint:
             devices.setCaptureDev(DEFAULT_CAPTURE if capture is None else capture)
             devices.setPlaybackDev(DEFAULT_PLAYBACK if playback is None else playback)
         self.audio = wanted
+
+    def device_lost(self, direction, status):
+        """The sound card failed (unplugged...). The null device takes over:
+        it keeps the media clock, so RTP and recordings of the calls go on."""
+        if not (self.audio and self.audio[0]):
+            return  # the other direction already reported it
+        self.lost_device = True
+        self.setup_audio()
+        self.emit(
+            P.DeviceLost,
+            direction=LOST_DIRECTION.get(direction, "both"),
+            reason=self.lib.utilStrError(status),
+        )
+
+    def use_devices(self, changes):
+        """Another capture or playback device, for every account. At once if
+        the card is in use; on failure the old devices come back."""
+        old = {key: getattr(self.config, key) for key in changes}
+        new = {**{key: getattr(self.config, key) for key in DEVICES}, **changes}
+        count = self.lib.audDevManager().getDevCount()
+        check_devices(count, new["capture_device"], new["playback_device"])
+        was_lost, self.lost_device = self.lost_device, False
+        self.set_devices(changes)
+        try:
+            self.setup_audio()
+        except pj.Error:
+            self.set_devices(old)
+            self.lost_device = was_lost
+            self.setup_audio()
+            raise
+
+    def set_devices(self, values):
+        for config in (self.config, *(a.config for a in self.accounts.values())):
+            for key, value in values.items():
+                setattr(config, key, value)
 
     def play_local(self, path, loop=False):
         """A WAV on the playback device the calls use. Returns a token."""
@@ -384,7 +432,9 @@ class Endpoint:
             )
         config = self.accounts[account_id].config if account_id else self.config
         updated = replace(config, **changes)
-        for key in changes:
+        if devices := {key: changes[key] for key in DEVICES & set(changes)}:
+            self.use_devices(devices)
+        for key in set(changes) - DEVICES:
             setattr(config, key, getattr(updated, key))
 
     def capabilities(self):
@@ -404,6 +454,8 @@ class Endpoint:
         # The id is the position in this list, as setCaptureDev() takes it.
         # AudioDevInfo.id is a pjmedia_aud_dev_index, which SWIG returns as
         # an opaque pointer (and warns about a leak when it is freed).
+        if not (self.audio and self.audio[0]):  # PJMEDIA refuses while one is open
+            self.lib.audDevManager().refreshDevs()  # what was plugged in since
         found = self.lib.audDevManager().enumDev2()
         return [
             {

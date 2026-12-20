@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+import wave
 from pathlib import Path
 
 from rich.console import Console
@@ -170,12 +171,18 @@ class CommandsTest(unittest.TestCase):
         time.sleep(1.5)  # its endpoint starts
         with tempfile.TemporaryDirectory() as folder:
             report = Path(folder) / "call.json"
+            trace, wav = Path(folder) / "call.txt", Path(folder) / "call.wav"
             status = cli.main(
                 ["call", "sip:1002@127.0.0.1:5093", *LOCAL, *PORT, "--user", "1001",
                  "--duration", "2", "--dtmf", "7", "--dtmf-delay", "0.5",
-                 "--json", str(report)]
+                 "--json", str(report), "--save-trace", str(trace),
+                 "--record", str(wav), "--record-mix", "stereo"]
             )  # fmt: skip
             self.assertEqual(status, 0)
+            self.assertIn("INVITE (SDP)", trace.read_text(encoding="utf-8"))
+            with wave.open(str(wav)) as file:
+                self.assertEqual(file.getnchannels(), 2)
+            self.assertEqual(json.loads(report.read_text())["ended_by"], "local")
             self.assertTrue(json.loads(report.read_text())["answered"])
         output, _ = answer.communicate(timeout=20)
         self.assertEqual(answer.returncode, 0, output)
@@ -311,6 +318,68 @@ with Phone(local_port=5097, rtp_port=42000, **SETTINGS) as phone:  # no await
 """
 
 
+DEVICES_DURING_A_CALL = """
+import asyncio
+from simple_phone import AsyncPhone, Call, pjsua2 as pj
+
+async def main():
+    settings = dict(server="127.0.0.1", register=False, log_level=0)
+    async with AsyncPhone(
+        user="1001", local_port=5097, rtp_port=42000, speaker=True, **settings
+    ) as phone:
+        other = await phone.account(user="1002")
+        other.on(AsyncPhone.Incoming)(lambda e: e.call.answer(media="echo"))
+        lost = []
+        phone.on(AsyncPhone.DeviceLost)(lost.append)
+        endpoint = phone._endpoint
+        audio = lambda: phone._run(lambda: endpoint.audio)
+
+        async def rtp_flows(call):
+            before = call.timeline[-1].at
+            first = await call.wait_for(Call.Stats, lambda e: e.at > before)
+            later = await call.wait_for(
+                Call.Stats, lambda e: e.stats.rx_packets > first.stats.rx_packets + 20
+            )
+
+        async with phone.call(other.uri) as call:
+            assert (await audio())[0] is True
+            await phone.configure(playback_device=1)  # swapped during the call
+            assert (await audio())[3] == 1
+            assert other.settings.playback_device == 1  # one card for everyone
+            await rtp_flows(call)
+            try:
+                await phone.configure(playback_device=99)
+            except ValueError as error:
+                assert "no such audio device" in str(error)
+            else:
+                raise AssertionError("device 99 was accepted")
+            assert (await audio())[3] == 1 and phone.settings.playback_device == 1
+
+            def unplug():  # what PJMEDIA publishes when the card fails
+                prm = pj.OnMediaEventParam()
+                prm.ev.type = pj.PJMEDIA_EVENT_AUD_DEV_ERROR
+                prm.ev.data.audDevError.dir = pj.PJMEDIA_DIR_PLAYBACK
+                prm.ev.data.audDevError.status = 120019  # ENODEV
+                endpoint.lib.onMediaEvent(prm)
+                endpoint.lib.onMediaEvent(prm)  # the other direction, too
+
+            await phone._run(unplug)
+            await rtp_flows(call)  # the call goes on without the card
+            assert len(lost) == 1 and lost[0].direction == "playback", lost
+            assert (await audio()) == (False,)
+            third = await phone.account(user="1003")
+            third.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+            async with other.call(third.uri):  # a new call does not need it
+                assert (await audio()) == (False,)
+            await phone.configure(playback_device=None)  # plugged in again
+            assert (await audio())[0] is True
+            await rtp_flows(call)
+        assert phone.errors == [], phone.errors
+
+asyncio.run(main())
+"""
+
+
 @unittest.skipUnless(sys.platform == "linux", "ALSA null devices")
 class SoundCardTest(unittest.TestCase):
     """mic, speaker and device ids, on ALSA null devices (no hardware)."""
@@ -344,8 +413,14 @@ class SoundCardTest(unittest.TestCase):
         self.assertRegex(output, r"1 +\S nulldev")  # "│", or "|" in cp1252
 
     def test_phone_play_on_the_speaker(self):
-        script = Path(tempfile.mkdtemp()) / "play.py"
-        script.write_text(PLAY_ON_SPEAKER)
+        self.run_script(PLAY_ON_SPEAKER)
+
+    def test_devices_swap_and_fail_during_a_call(self):
+        self.run_script(DEVICES_DURING_A_CALL)
+
+    def run_script(self, source):
+        script = Path(tempfile.mkdtemp()) / "script.py"
+        script.write_text(source)
         process = subprocess.run(
             [sys.executable, str(script)], env=self.env, capture_output=True,
             text=True, errors="replace", timeout=60,

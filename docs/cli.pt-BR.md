@@ -74,6 +74,7 @@ simple-phone call 1002 --server pbx --user 1001 --media wav --wav reference.wav 
 | `--tone HZ` | Frequência do `--media tone` | 1000 |
 | `--loop` | Repete o `--wav` em vez de tocar uma vez | desligado |
 | `--wav`, `--record` | WAV a enviar; WAV para gravar o que chega | |
+| `--record-mix` | O que o `--record` guarda: `received`, os dois lados misturados (`both`) ou `stereo` (esquerda recebido, direita enviado) | `received` |
 | `--speaker` | Toca o áudio recebido nesta máquina | desligado |
 | `--codec` | `auto`, ou nomes como `PCMA,PCMU,opus` | auto |
 | `--no-amd` | Desliga a detecção de secretária eletrônica | ligado |
@@ -85,6 +86,7 @@ simple-phone call 1002 --server pbx --user 1001 --media wav --wav reference.wav 
 | `--header 'Nome: valor'` | Header extra, repetível (`call`, `options`, `message`) | |
 | `--dtmf`, `--dtmf-delay` | Dígitos RFC 4733, enviados tantos segundos após o atendimento (`call`, `answer`) | nenhum, 2 |
 | `--json ARQUIVO` | Salva o relatório completo | |
+| `--save-trace ARQUIVO` | Salva as mensagens SIP da chamada sem senhas e chaves: texto, ou uma captura [reconstruída do log](api.pt-BR.md#evidências) quando ARQUIVO termina em `.pcapng` | |
 | `--trace`, `--stats`, `-v` | Uma linha por mensagem SIP; contadores RTP a cada segundo; log do PJSIP | desligado |
 
 As flags têm precedência sobre o perfil, e `--set` sobre os dois. `--set` lê valores JSON: números, `true`/`false`, listas.

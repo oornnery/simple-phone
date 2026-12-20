@@ -74,6 +74,7 @@ simple-phone call 1002 --server pbx --user 1001 --media wav --wav reference.wav 
 | `--tone HZ` | Frequency of `--media tone` | 1000 |
 | `--loop` | Repeat `--wav` instead of playing it once | off |
 | `--wav`, `--record` | WAV to send; WAV to record what is received | |
+| `--record-mix` | What `--record` keeps: `received`, `both` sides mixed, or `stereo` (left received, right sent) | `received` |
 | `--speaker` | Play received audio on this machine | off |
 | `--codec` | `auto`, or names such as `PCMA,PCMU,opus` | auto |
 | `--no-amd` | Skip answering-machine detection | on |
@@ -85,6 +86,7 @@ simple-phone call 1002 --server pbx --user 1001 --media wav --wav reference.wav 
 | `--header 'Name: value'` | Extra header, repeatable (`call`, `options`, `message`) | |
 | `--dtmf`, `--dtmf-delay` | RFC 4733 digits, sent this many seconds after the answer (`call`, `answer`) | none, 2 |
 | `--json FILE` | Save the full report | |
+| `--save-trace FILE` | Save the call's SIP messages without passwords and keys: text, or a capture [rebuilt from the log](api.md#evidence) when FILE ends in `.pcapng` | |
 | `--trace`, `--stats`, `-v` | One line per SIP message; RTP counters every second; PJSIP log | off |
 
 Flags override the profile, and `--set` overrides both. `--set` reads JSON values: numbers, `true`/`false`, lists.

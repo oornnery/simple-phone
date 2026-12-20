@@ -190,6 +190,11 @@ class PhoneEvents:
         reason: str
 
     @dataclass(kw_only=True)
+    class DeviceLost(PhoneEvent):  # the sound card failed: calls go on without it
+        direction: str  # capture, playback or both
+        reason: str
+
+    @dataclass(kw_only=True)
     class Log(PhoneEvent):
         level: int
         text: str

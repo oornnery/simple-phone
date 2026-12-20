@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Two-way recording: `call.record(path, mix="both")` mixes the two sides and `mix="stereo"` keeps received audio on the left channel and sent on the right (16 kHz). `Settings.record_mix` and `--record-mix` do it from the start. The default still records only what arrives.
+- `Report` says who ended the call and why (`ended_by`, `end_reason`, `end_cause`) and the post-dial delay (`pdd_seconds`). `report.stats.metrics` gives each measure its unit and source (measured here, or told by the far end) and `None` without a sample. `report.to_json()` and `to_dict()`.
+- Evidence of a call: `call.trace.ladder()`, `text()` and `save(path)`, as text or as a `.pcapng` rebuilt from the log and marked so. Passwords and keys are removed. On the command line, `--save-trace FILE`.
+- Sound devices during a call: `phone.configure(playback_device=...)` moves the calls in progress to the new device, for every account. When the card fails, the calls go on without it and `AsyncPhone.DeviceLost` says so. `devices()` sees what was plugged in since the phone opened, while no card is in use.
+- Fixed: with `ice=True`, the INVITE we sent was missing from the call's SIP events and ladder. It leaves after the candidates are gathered, when the call was no longer marked as dialling.
+
 ## 0.1.26
 
 - `await phone.capabilities()`: what this install can do (PJSIP version, transports, TLS, SRTP, video, codecs, the limits of a process), so an application asks before it tries.

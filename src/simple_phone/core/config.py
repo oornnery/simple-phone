@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 
 MEDIA_MODES = ("silent", "echo", "wav", "mic")
+RECORD_MIXES = ("received", "both", "stereo")
 MAX_CALLS = 128  # PJSUA_MAX_CALLS in packaging/config_site.h
 MAX_ACCOUNTS = 64  # PJSUA_MAX_ACC
 MEDIA_PORTS_PER_CALL = 8  # call, stream, tap, sink, player, recorder, tones, play
@@ -15,6 +16,7 @@ SESSION_TIMER = ("off", "optional", "required", "always")  # PJSUA_SIP_TIMER_*
 CHOICES = {
     "transport": ("udp", "tcp", "tls"),
     "media": MEDIA_MODES,
+    "record_mix": RECORD_MIXES,
     "srtp": ("disabled", "optional", "mandatory"),
     "prack": PRACK,
     "session_timer": SESSION_TIMER,
@@ -23,11 +25,14 @@ CHOICES = {
 # What a call reads when it starts: phone.configure() changes these for the
 # next call. The rest is fixed when the account or the endpoint opens.
 NEXT_CALL = {
-    "media", "wav", "wav_loop", "speaker", "record", "capture_device",
+    "media", "wav", "wav_loop", "speaker", "record", "record_mix", "capture_device",
     "playback_device", "follow_redirects", "accept_transfers", "text", "amd",
     "amd_initial_silence_ms", "amd_greeting_ms", "amd_after_greeting_silence_ms",
     "amd_total_ms", "amd_voice_rms", "amd_max_words",
 }  # fmt: skip
+# One sound card per process: configure() changes these for every account, at
+# once when the card is in use.
+DEVICES = {"capture_device", "playback_device"}
 RANGES = {  # rtp_port: room for the 100 RTP ports above it
     "max_calls": (1, MAX_CALLS),
     "port": (1, 65535),
@@ -77,6 +82,7 @@ class Config:
     wav_loop: bool = False
     speaker: bool = False  # play received audio on the sound card
     record: str | None = None
+    record_mix: str = "received"  # or both (mixed), stereo (left rx, right tx)
     codec: str = "auto"
     capture_device: int | None = None
     playback_device: int | None = None

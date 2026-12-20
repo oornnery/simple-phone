@@ -24,16 +24,9 @@ from .models import (
     Stats,
     WaitTimeout,
 )
+from .trace import Trace
 
 E = TypeVar("E", bound=Event)  # wait_for(Call.Dtmf) returns a Call.Dtmf
-
-
-class Trace(list):
-    """The SIP messages of a call, in order."""
-
-    def flow(self) -> list[str]:
-        """['INVITE', '100', '180', '200', 'ACK', 'BYE', '200']"""
-        return [m.method if m.is_request else str(m.code) for m in self]
 
 
 class Call(CallEvents):
@@ -224,9 +217,11 @@ class Call(CallEvents):
     async def gain(self, microphone=1.0, speaker=1.0) -> None:
         await self._do(Native.gain, microphone, speaker)
 
-    async def record(self, path=None) -> None:
-        """Record received audio to `path`; None stops."""
-        await self._do(Native.set_recording, str(path) if path else None)
+    async def record(self, path=None, mix="received") -> None:
+        """Record the call to a WAV at `path`; None stops. `mix`: "received"
+        (what the far end says), "both" (the two sides mixed) or "stereo"
+        (received on the left channel, sent on the right)."""
+        await self._do(Native.set_recording, str(path) if path else None, mix)
 
     async def play(self, path) -> None:
         """Send a WAV to the other side (mixed with the call's media) and

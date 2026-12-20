@@ -52,7 +52,7 @@ from rich.table import Table
 from .call import Call
 from .core.amd import LIMITS as AMD_LIMITS
 from .core.amd import Detector, by_words
-from .core.config import MEDIA_MODES
+from .core.config import MEDIA_MODES, RECORD_MIXES
 from .core.profiles import load_profile
 from .media import WhisperSTT, noise, save_wav, tone
 from .models import PhoneError, Settings, Timeouts, WaitTimeout
@@ -136,6 +136,12 @@ def parse_args(argv=None):
     )
     add("--speaker", action="store_const", const=True, help="play received audio")
     add("--record", metavar="WAV", help="record received audio")
+    add(
+        "--record-mix",
+        choices=RECORD_MIXES,
+        help="what --record keeps: received (default), both mixed, or stereo "
+        "(left received, right sent)",
+    )
     add("--codec", help="auto, or names such as PCMA,PCMU,opus")
     add(
         "--no-amd",
@@ -241,6 +247,12 @@ def parse_args(argv=None):
             help="send silence for this many seconds after the answer, then --media",
         )
         sub.add_argument("--json", metavar="FILE", help="save the full report")
+        sub.add_argument(
+            "--save-trace",
+            metavar="FILE",
+            help="save the call's SIP messages without passwords and keys: text, "
+            "or a capture rebuilt from the log when FILE ends in .pcapng",
+        )
     answer.add_argument(
         "--answer-delay",
         type=float,
@@ -371,6 +383,9 @@ def show(phone, opt):
         Call.Dtmf: lambda e: f"[bold]DTMF ←[/] {e.digit}",
         Call.Amd: lambda e: f"[bold]AMD[/] {e.amd.result} [dim]({e.amd.reason})[/]",
         AsyncPhone.Warning: lambda e: f"[yellow]warning:[/] {e.text}",
+        AsyncPhone.DeviceLost: lambda e: (
+            f"[yellow]sound card lost[/] ({e.direction}): {e.reason}"
+        ),
     }
     if opt.verbose:
         lines[AsyncPhone.Log] = lambda e: f"[dim]{e.text}[/]"
@@ -586,6 +601,9 @@ def report_rows(table, call, report):
     table.add_row("call-id", str(report.raw.get("call_id")))
     table.add_row("answer time", f"{report.answer_time_seconds} s")
     table.add_row("connected", f"{report.connected_seconds} s")
+    if report.ended_by:
+        cause = f" ({escape(report.end_cause)})" if report.end_cause else ""
+        table.add_row("ended", f"{report.end_reason}, {report.ended_by}{cause}")
     verdicts = [e.amd for e in call.timeline if isinstance(e, Call.Amd)]
     amd = verdicts[-1] if verdicts else report.amd  # the words come last
     if amd:
@@ -813,6 +831,8 @@ def main(argv=None):
         call, error = asyncio.run(one_call(opt, settings, password))
         if opt.json:
             save_json(opt.json, call, error)
+        if opt.save_trace and call is not None:
+            console.print(f"[dim]trace saved to {call.trace.save(opt.save_trace)}[/]")
         return summary(call, error)
     except KeyboardInterrupt:
         return 130
