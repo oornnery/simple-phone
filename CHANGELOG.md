@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.26
 
 - `await phone.capabilities()`: what this install can do (PJSIP version, transports, TLS, SRTP, video, codecs, the limits of a process), so an application asks before it tries.
 - Structured errors. `PhoneError` has a stable `kind` and `native` (the PJSIP status, title and reason). New subclasses: `TransportError`, `PortInUse`, `CapacityError`, `MediaError`, `DeviceError`, `AuthFailed` (a `RegistrationFailed` for 401, 403 and 407) and `CallEnded`. The old classes and messages are unchanged, so `except PhoneError` code keeps working.
