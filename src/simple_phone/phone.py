@@ -422,8 +422,12 @@ class AsyncPhone(PhoneEvents):
             self._listeners.remove(entry)
 
     async def configure(self, **changes) -> None:
-        """media, wav, speaker, record, amd, devices: from the next call on."""
+        """Settings a call reads when it starts (media, wav, speaker, record,
+        amd and its limits, devices, text, follow_redirects,
+        accept_transfers): from the next call on. The others need the
+        account, or the phone, opened again."""
         await self._run(self._endpoint.configure, changes, self.account_id)
+        self.settings = replace(self.settings, **changes)
 
     async def play(self, path, loop=False) -> None:
         """Play a WAV on this phone's speaker, the calls' playback_device

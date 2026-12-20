@@ -642,6 +642,22 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
         devices = {"capture_device", "playback_device"}  # shared, yet per call
         self.assertEqual(rows[-1], ENDPOINT_FIELDS - devices)  # the phone's
 
+    async def test_configure_changes_the_next_call_and_the_settings(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            other = await phone.account(local("1002", "b", 46200))
+            other.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+            await other.configure(media="echo", amd_greeting_ms=1500)
+            self.assertEqual(other.settings.media, "echo")
+            self.assertEqual(phone.settings.media, "silent")  # its own account only
+            async with phone.call(other.uri) as call:
+                (far,) = [c for c in phone._hub.calls.values() if c.incoming]
+                native = phone._endpoint.calls[far.ref]
+                self.assertEqual(native.config.media, "echo")
+                self.assertEqual(native.config.amd_greeting_ms, 1500)
+                self.assertEqual(call.state, "CONFIRMED")
+            with self.assertRaises(ValueError):
+                await other.configure(transport="tcp")  # needs the phone reopened
+
     async def test_errors_say_their_kind_and_the_native_cause(self):
         taken = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         taken.bind(("0.0.0.0", 5093))  # noqa: S104 - where PJSIP binds too
