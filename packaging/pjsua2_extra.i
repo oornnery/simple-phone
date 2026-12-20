@@ -162,3 +162,14 @@ bool buildHasVideo() { return PJMEDIA_HAS_VIDEO != 0; }
 int buildMaxCalls() { return PJSUA_MAX_CALLS; }
 int buildMaxAccounts() { return PJSUA_MAX_ACC; }
 %}
+
+// The audio of a frame as bytes, in one copy. bytes(frame.buf) makes a Python
+// int per byte: 200 us for 20 ms of audio, with the GIL held.
+%nothread frameBytes;
+%inline %{
+PyObject *frameBytes(const pj::MediaFrame &frame)
+{
+    return PyBytes_FromStringAndSize(
+        (const char *)frame.buf.data(), (Py_ssize_t)frame.buf.size());
+}
+%}

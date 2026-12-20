@@ -49,7 +49,7 @@ check_outputs() {
         echo "Native OpenSSL differs from OPENSSL_VERSION=$OPENSSL_VERSION" >&2; return 1;
     }
     compgen -G "$PREFIX/lib/libpjsua2*.a" >/dev/null || return 1
-    grep -q "def setCompactForm" "$OUT/pjsua2.py" || {
+    grep -q "def frameBytes" "$OUT/pjsua2.py" || {
         echo "Native wrapper predates packaging/pjsua2_extra.i" >&2; return 1;
     }
 }
@@ -96,6 +96,9 @@ SSL_ARGS=(--disable-ssl)
 if [[ "$TLS" == 1 ]]; then
     build_openssl
     SSL_ARGS=(--with-ssl="$SSL_PREFIX")
+    # A static libcrypto needs dlopen and pthread, not in libc before glibc 2.34
+    # (manylinux_2_28): without them, configure finds no OpenSSL.
+    [[ "$(uname)" != Linux ]] || SSL_ARGS+=(LIBS="-ldl -lpthread")
 fi
 if [[ ! -d "$SRC" ]]; then
     git clone --depth 1 --branch "$VERSION" https://github.com/pjsip/pjproject.git "$SRC"

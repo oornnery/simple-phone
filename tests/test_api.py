@@ -336,6 +336,11 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
             ids = {info.request_id, *(t.request_id for t in both)}
             self.assertEqual(len(ids), 3)
             self.assertNotIn(0, ids)
+            # PJSIP reuses the memory of a finished transaction: not its number
+            done = [e for e in call.timeline if isinstance(e, Call.Transaction)]
+            invite = {e.request_id for e in done if e.method == "INVITE"}
+            self.assertTrue(invite)
+            self.assertFalse(invite & ids)
 
     async def test_responses_pair_with_their_requests(self):
         peer = SlowPeer()

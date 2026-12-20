@@ -13,6 +13,9 @@
 - Closing a phone that takes more than 15 seconds gives a `RuntimeWarning` that says where PJSIP is, instead of nothing.
 - Fixed: a call PJSIP refused at once (e.g. a TCP address dialled from a UDP account) raised `KeyError` instead of the `TransportError` behind it.
 - Fixed: with `ice=True`, the INVITE we sent was missing from the call's SIP events and ladder. It leaves after the candidates are gathered, when the call was no longer marked as dialling.
+- Fixed: a recording is complete when the call has ended. The file could still lack its header for an instant.
+- Fixed: `call.request()` could return the response to an earlier request. PJSIP reuses the address of a finished transaction, and `request_id` was that address; it is now a number of its own.
+- `listen()`, AMD and recording take the audio from PJSIP in one copy, instead of one Python integer per byte: 0.2 ms less of Python for each 20 ms of audio.
 
 ## 0.1.26
 

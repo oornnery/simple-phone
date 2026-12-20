@@ -1,4 +1,4 @@
-"""Recording of both directions of a call: mixed, or one per channel."""
+"""Recording of a call: what it receives, both sides mixed, or one per channel."""
 
 import array
 import threading
@@ -26,7 +26,7 @@ class SidePort(pj.AudioMediaPort):
         # it counts as silence, so the two sides stay in step.
         try:
             audio = frame.type == pj.PJMEDIA_FRAME_TYPE_AUDIO
-            self.write(bytes(frame.buf) if audio else bytes(FRAME * 2))
+            self.write(pj.frameBytes(frame) if audio else bytes(FRAME * 2))
         except Exception:  # noqa: BLE001, S110 - must not raise into C++
             pass
 
@@ -44,18 +44,26 @@ def join(received, sent, stereo):
 
 
 class Recording:
-    """A WAV at 16 kHz with what the call receives and what it sends."""
+    """A WAV at 16 kHz with what the call receives and, unless mix is
+    "received", what it sends (`sent` is None then).
+
+    PJMEDIA's own recorder is not used: the bridge closes it later, from its
+    clock, so the file could still lack its header when the call had ended.
+    """
 
     def __init__(self, path, mix):
         self.stereo = mix == "stereo"
         self.lock = threading.Lock()
-        self.pending = bytearray(), bytearray()  # received, sent
+        sides = 1 if mix == "received" else 2
+        self.pending = [bytearray() for _ in range(sides)]  # received, sent
         self.file = wave.open(str(path), "wb")
         self.file.setnchannels(2 if self.stereo else 1)
         self.file.setsampwidth(2)
         self.file.setframerate(RATE)
         self.received = SidePort("rec-rx", lambda pcm: self.add(0, pcm))
-        self.sent = SidePort("rec-tx", lambda pcm: self.add(1, pcm))
+        self.sent = None
+        if sides == 2:
+            self.sent = SidePort("rec-tx", lambda pcm: self.add(1, pcm))
 
     def add(self, side, pcm):
         with self.lock:
@@ -65,10 +73,13 @@ class Recording:
                 blocks = [bytes(block[:size]) for block in self.pending]
                 for block in self.pending:
                     del block[:size]
-                self.file.writeframesraw(join(*blocks, self.stereo))
+                self.file.writeframesraw(
+                    blocks[0] if self.sent is None else join(*blocks, self.stereo)
+                )
 
     def close(self):
-        """Finish the file. Destroy the two ports first."""
+        """Finish the file: it is complete when this returns. Destroy the
+        ports first."""
         with self.lock:
             file, self.file = self.file, None
         if file is not None:

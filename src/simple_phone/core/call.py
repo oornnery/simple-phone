@@ -51,7 +51,7 @@ class TapPort(pj.AudioMediaPort):
         # Runs on a PJMEDIA thread: no pjsua2 calls, and never raise into C++.
         try:
             if frame.type == pj.PJMEDIA_FRAME_TYPE_AUDIO:
-                pcm = bytes(frame.buf)
+                pcm = pj.frameBytes(frame)
                 for consumer in self.consumers:
                     consumer(pcm)
         except Exception:  # noqa: BLE001, S110 - must not raise into C++
@@ -165,6 +165,7 @@ class Call(pj.Call):
         self.account_id = account.account_id
         self.pending = call_id != pj.PJSUA_INVALID_ID
         self.outgoing = not self.pending
+        self.tsx_ids, self.tsx_count = {}, count(1)
         self.sent_tsx = None  # set by onCallTsxState while sendRequest() runs
         self.state = "INCOMING" if self.pending else "CALLING"
         self.held = False
@@ -180,8 +181,8 @@ class Call(pj.Call):
         self.streams = {}  # "index:generation" -> latest snapshot
         self.generation = {}
         self.links = []  # bridge connections, also keeps them alive
-        self.port = self.player = self.recorder = self.sink = None
-        self.recording = None  # Recording, when it has both directions
+        self.port = self.player = self.sink = None
+        self.recording = None
         self.ending = None  # (ended_by, end_reason), once somebody ended it
         self.end_cause = None  # the Reason header of the BYE or CANCEL
         self.tx = []  # links of the current source (echo, mic, wav)
@@ -376,7 +377,12 @@ class Call(pj.Call):
             body = event.body
             state = body.tsxState
             tsx = state.tsx
-            request_id = int(tsx.pjTransaction or 0)
+            # Our own number: PJSIP gives the address of a finished
+            # transaction to the next one, and the events of both would mix.
+            address = int(tsx.pjTransaction or 0)
+            request_id = self.tsx_ids.setdefault(address, next(self.tsx_count))
+            if tsx.state == pj.PJSIP_TSX_STATE_TERMINATED:
+                del self.tsx_ids[address]
             if self.sent_tsx == 0 and tsx.role == pj.PJSIP_ROLE_UAC:
                 self.sent_tsx = request_id  # CALLING, inside send_request()
             self.emit(
@@ -434,11 +440,11 @@ class Call(pj.Call):
         return link
 
     def recording_into(self, sink):
-        """The Recording of the call (this one, or the other of a conference)
-        that sends what reaches the bridge port `sink`, if any."""
+        """The Recording, when it keeps both directions, of the call (this one,
+        or the other of a conference) that sends what reaches `sink`."""
         port = sink.getPortId()
         for call in (self, *self.endpoint.calls.values()):
-            if call.recording is not None and call.port == port:
+            if call.port == port and call.recording and call.recording.sent:
                 return call.recording
         return None
 
@@ -573,28 +579,21 @@ class Call(pj.Call):
         # Rx: bridge -> call (microphone); Tx: call -> bridge (speaker).
         audio.adjustRxLevel(0 if self.muted else self.microphone_gain)
         audio.adjustTxLevel(self.speaker_gain)
-        if self.recording is not None:  # a muted call records silence as sent
+        if self.recording and self.recording.sent:
+            # a muted call records silence as sent
             level = 0 if self.muted else self.microphone_gain
             self.recording.sent.adjustRxLevel(level)
 
     def record_sink(self):
         """The port that records what is received, opening the file of
-        config.record if needed: PJMEDIA's own recorder, or a Recording when
-        both directions are wanted."""
-        config = self.config
-        if self.recording is not None:
-            return self.recording.received
-        if self.recorder is None and config.record_mix != "received":
-            self.recording = Recording(config.record, config.record_mix)
-            return self.recording.received
-        if self.recorder is None:
-            self.recorder = pj.AudioMediaRecorder()
-            self.recorder.createRecorder(str(config.record))
-        return self.recorder
+        config.record if needed."""
+        if self.recording is None:
+            self.recording = Recording(self.config.record, self.config.record_mix)
+        return self.recording.received
 
     def close_recorder(self):
         """Finish the file. Its links must be gone, or the call over."""
-        recording, self.recorder, self.recording = self.recording, None, None
+        recording, self.recording = self.recording, None
         if recording is not None:
             destroy_native(recording.received)
             destroy_native(recording.sent)
@@ -605,15 +604,16 @@ class Call(pj.Call):
             raise RuntimeError("No active audio stream")
         if mix not in RECORD_MIXES:
             raise ValueError(f"mix must be one of {', '.join(RECORD_MIXES)}")
-        sinks = (self.recorder, self.recording and self.recording.received)
-        self.unlink([x for x in self.links if x[1] in sinks and x[1] is not None])
+        if self.recording is not None:
+            sink = self.recording.received
+            self.unlink([link for link in self.links if link[1] is sink])
         self.close_recorder()
         path = str(path) if path else None
         self.config = replace(self.config, record=path, record_mix=mix)
         if not path:
             return
         self.connect(self.audio(), self.record_sink())
-        if self.recording is not None:  # what is already being sent
+        if self.recording and self.recording.sent:  # what is already being sent
             for call in self.endpoint.calls.values():
                 for source, sink in call.links:
                     if sink.getPortId() == self.port:
