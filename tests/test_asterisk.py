@@ -24,7 +24,7 @@ def account(user, rtp_port, **fields):
         server=HOST or "127.0.0.1",
         user=user,
         account_id=user,
-        local_port=5070,
+        local_port=5086,
         rtp_port=rtp_port,
         log_level=0,
         **fields,
@@ -63,6 +63,25 @@ class AsteriskTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stats.stats.codec, "PCMA")
         self.assertTrue(call.report.answered)
         self.assertIn("INVITE", call.trace.flow())
+
+    async def test_media_through_a_turn_server(self):
+        """The coturn of scripts/asterisk.sh relays the audio."""
+        turn = {
+            "turn_server": f"{HOST}:3478",
+            "turn_user": "test",
+            "turn_password": "test",
+        }
+        a = await self.phone.account(
+            user="a", register=False, ice=True, local_port=5095, rtp_port=43000, **turn
+        )
+        b = await self.phone.account(
+            user="b", register=False, ice=True, local_port=5096, rtp_port=43200, **turn
+        )
+        b.on(AsyncPhone.Incoming)(lambda e: e.call.answer(media="echo"))
+        async with a.call(b.uri) as call:
+            await call.wait_for(Call.Stats, lambda e: e.stats.rx_packets >= 20)
+        invite = next(m.raw for m in call.trace if m.raw.startswith("INVITE "))
+        self.assertIn("typ relay", invite)
 
     async def test_dtmf_from_the_pbx(self):
         call = await self.phone.dial("601")

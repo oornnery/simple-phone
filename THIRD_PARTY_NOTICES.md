@@ -16,8 +16,11 @@ The full text of each license is in the PJSIP 2.17 source tree, at the path give
 | libresample | Sample rate conversion | LGPL-2.1-or-later | Dominic Mazzoni, from Julius O. Smith's resample | `third_party/resample/COPYING` |
 | libSRTP 2.5.0 | SRTP | BSD-3-Clause | Cisco Systems, Inc. | `third_party/srtp/LICENSE` |
 | WebRTC audio processing | Echo cancellation | BSD-3-Clause, with a patent grant | The WebRTC project authors, Google Inc. | `third_party/webrtc/LICENSE`, `third_party/webrtc/PATENTS` |
+| OpenSSL 3.5 (libssl, libcrypto), Linux and macOS | TLS, SRTP ciphers | Apache-2.0 | The OpenSSL Project Authors | Not there: <https://github.com/openssl/openssl/blob/openssl-3.5/LICENSE.txt> |
 
-Which of them a wheel contains depends on the platform: `await phone.capabilities()` lists the codecs of the install. The wheels have no OpenSSL, no Opus and no video libraries.
+Apache-2.0 is compatible with version 3 of the GPL, not with version 2. The Linux and macOS wheels, taken as a whole, are therefore distributed under GPL-3.0-or-later, which the "or later" of simple-phone and PJSIP allows.
+
+Which of them a wheel contains depends on the platform: `await phone.capabilities()` lists the codecs of the install. The wheels have no Opus and no video libraries. The Windows wheels have no OpenSSL either: their TLS is part of Windows.
 
 ## GSM 06.10
 

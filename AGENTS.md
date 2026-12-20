@@ -59,7 +59,7 @@ Run Python with `.venv/bin/python`, not `uv run`. `uv run` may rebuild the nativ
 
 `scripts/build_pjsip.ps1` builds PJSIP with MSBuild (`Release-Dynamic`: /MD, like Python) and the SWIG wrapper; `setup.py` links the `.lib` files from `PJSIP_SRC` (default `build\pjproject`). cibuildwheel does it on `windows-2022` in `release.yml`.
 
-- Codecs: only PJSIP's built-in ones (no opus). No TLS.
+- Codecs: only PJSIP's built-in ones (no opus). TLS is Schannel, the system's: it ignores certificate files.
 - The tests run as on Linux; the ALSA sound-card tests are skipped.
-- macOS: `scripts/build_pjsip.sh` builds PJSIP with CoreAudio (keep it free of GNU-only tools); cibuildwheel does it on `macos-15`, arm64 only. No opus, no TLS. CI has no sound card there.
+- macOS: `scripts/build_pjsip.sh` builds PJSIP with CoreAudio (keep it free of GNU-only tools); cibuildwheel does it on `macos-15`, arm64 only. No opus. CI has no sound card there.
 - WSL with `networkingMode=mirrored` makes Windows refuse UDP ports from 46000 up: tests that use them fail on such a host, not on CI.

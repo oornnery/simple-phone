@@ -90,7 +90,7 @@ test-command = [
 archs = ["x86_64"]
 manylinux-x86_64-image = "manylinux_2_28"
 # Once per container: system headers, SWIG, then PJSIP and the wrapper.
-before-all = "yum install -y alsa-lib-devel && pipx install swig && bash scripts/build_pjsip.sh"
+before-all = "yum install -y alsa-lib-devel openssl perl-core && pipx install swig && bash scripts/build_pjsip.sh"
 # libasound stays a system library, so the user's ALSA plugins and
 # configuration (PulseAudio, PipeWire, WSLg) keep working.
 repair-wheel-command = "auditwheel repair --exclude libasound.so.2 -w {dest_dir} {wheel}"

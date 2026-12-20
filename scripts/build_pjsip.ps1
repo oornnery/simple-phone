@@ -32,5 +32,5 @@ Get-Content (Join-Path $Swigdir "pjsua2.i"), (Join-Path $Root "packaging\pjsua2_
 $Includes = "pjlib", "pjlib-util", "pjmedia", "pjsip", "pjnath" | ForEach-Object { "-I" + (Join-Path $Src "$_\include") }
 & $Swig -c++ -python -threads -doxygen -w312 @Includes -outdir $Out -o (Join-Path $Out "pjsua2_wrap.cpp") $Interface
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-"PJSIP_VERSION = `"$Version`"`nPJSIP_TLS = 0`nPJSIP_BUILD_ID = `"windows-msvc`"" | Set-Content (Join-Path $Out "_build.py")
+"PJSIP_VERSION = `"$Version`"`nPJSIP_TLS = 1`nPJSIP_BUILD_ID = `"windows-msvc`"" | Set-Content (Join-Path $Out "_build.py")
 Write-Output "PJSIP $Version built in $Src; wrapper generated in $Out"

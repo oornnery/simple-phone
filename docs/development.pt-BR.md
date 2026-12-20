@@ -4,11 +4,10 @@
 
 ## Requisitos
 
-Python 3.14, uv ≥ 0.13.7, git, compilador C/C++, make, pkg-config, SWIG ≥ 4.2 e os headers da ALSA. Para TLS, também os headers do OpenSSL. O Docker é opcional e só serve para os testes contra o Asterisk.
+Python 3.14, uv ≥ 0.13.7, git, compilador C/C++, make, pkg-config, SWIG ≥ 4.2 e os headers da ALSA. O OpenSSL é compilado do código-fonte, o que exige perl. O Docker é opcional e só serve para os testes contra o Asterisk.
 
 ```bash
 sudo apt-get install build-essential git pkg-config swig libasound2-dev   # Ubuntu 24.04
-sudo apt-get install libssl-dev                                           # para PJSIP_TLS=1
 ```
 
 ## Scripts
@@ -45,7 +44,8 @@ O Asterisk roda na rede do host, então SIP e RTP não precisam de mapeamento de
 | `PJSIP_VERSION` | `2.17` | Tag a compilar |
 | `PJSIP_PREFIX` | `build/pjsip` | Onde ficam as bibliotecas estáticas |
 | `PJSIP_SRC` | `build/pjproject` | Checkout do PJPROJECT |
-| `PJSIP_TLS` | `0` | `1` compila com OpenSSL |
+| `PJSIP_TLS` | `1` | `0` compila sem TLS e sem OpenSSL |
+| `OPENSSL_VERSION` | `3.5.10` | A versão do OpenSSL embutida (Linux, macOS) |
 | `PJSIP_JOBS` | `nproc` | Jobs paralelos do make |
 
 Use o mesmo `PJSIP_TLS` no `dev.sh` e no `build.sh`. O `--check` compara versão, limites, TLS e o wrapper, e nunca reaproveita um prefixo que não bate.
@@ -65,7 +65,7 @@ uv build --wheel                      # o setup.py liga as .lib de build\pjproje
 
 Pelo WSL, `bash scripts/ci-windows.sh` copia o checkout para `C:\sp\simple-phone` (`WIN_DIR`) e roda lá o `scripts\ci-windows.bat`: PJSIP, wheel, a conferência dele, os testes PJSUA2 e unitários, os mesmos passos da publicação. No Linux, o `check.sh` também confere os tipos para Windows e roda os testes do comando em cp1252, a codificação de um pipe do Windows.
 
-`PJSIP_SRC` aponta para outro checkout do PJPROJECT, `SWIG` para outro swig.exe. O build de Windows tem só os codecs embutidos do PJSIP (sem opus) e não tem TLS.
+`PJSIP_SRC` aponta para outro checkout do PJPROJECT, `SWIG` para outro swig.exe. O build de Windows tem só os codecs embutidos do PJSIP (sem opus), e o TLS do Schannel.
 
 ## CI
 

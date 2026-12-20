@@ -31,11 +31,12 @@ As configurações mais usadas:
 | `server`, `user` | Registrador e ramal | obrigatórios |
 | `port`, `domain`, `proxy`, `auth_user` | Porta do registrador, domínio da identidade, proxy de saída, login Digest | 5060, `server`, nenhum, `user` |
 | `register` | Envia REGISTER. `False` para trunk, ou para chamadas entre contas locais | `True` |
-| `transport` | `udp`, `tcp`, `tls`. As wheels publicadas são compiladas sem TLS: `tls` levanta `PhoneError` ("Unsupported transport"; um `TransportError`, pergunte antes a `phone.capabilities()`), a não ser que você compile com `PJSIP_TLS=1` ([development.pt-BR.md](development.pt-BR.md)) | `udp` |
-| `local_port`, `rtp_port` | Porta SIP local; primeira de 100 portas RTP | 5070, 40000 |
+| `transport` | `udp`, `tcp`, `tls`, para cada conta. Veja [TLS](#tls) | `udp` |
+| `tls_ca_file`, `tls_verify`, `tls_cert_file`, `tls_key_file` | Quem assina o certificado do servidor; se ele é conferido; o certificado e a chave que apresentamos (PEM) | os do sistema, `True`, nenhum |
+| `local_port`, `rtp_port`, `rtp_range` | Porta SIP local; primeira porta RTP e quantas vêm depois. Uma chamada usa duas, então 100 dá cerca de 50 chamadas numa conta | 5070, 40000, 100 |
 | `media`, `wav`, `wav_loop` | O que a chamada envia: `silent`, `echo`, `wav`, `mic` | `silent` |
 | `speaker`, `record`, `record_mix` | Toca o áudio recebido; grava a chamada em WAV, com o áudio recebido (`received`), os dois lados misturados (`both`) ou `stereo` (esquerda recebido, direita enviado) | desligados, `received` |
-| `codec` | `auto`, ou nomes como `PCMA,PCMU,opus` | `auto` |
+| `codec` | `auto` (PCMA, PCMU), ou nomes como `G722,PCMU`, em ordem de preferência. Cada conta oferece e aceita só os dela | `auto` |
 | `amd` | Classifica quem atende as chamadas feitas | `True` |
 | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | Limites do AMD; veja [docs/cli.pt-BR.md](cli.pt-BR.md#quem-atendeu-amd) | 2500, 2000, 800, 5000, 400, 6 |
 | `srtp`, `ice`, `stun_servers`, `public_address` | Segurança da mídia e NAT | desligados |
@@ -56,7 +57,7 @@ As configurações mais usadas:
 | `rx_drop_pct`, `tx_drop_pct` | Descarta essa porcentagem do RTP recebido ou enviado: perda de pacotes sem `netem`. Vale para o processo todo | 0 |
 | `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms` | Timers de transação SIP (RFC 3261) e a espera até uma requisição falhar com 408. Valem para o processo todo | 500, 4000, 5000, 32000 |
 
-`await phone.account(user="1002", password=...)` adiciona outra conta no mesmo endpoint. Ela herda as configurações deste telefone, menos as que você passar, usa a próxima porta SIP livre (5071 depois de 5070) e portas RTP 200 acima da última conta. Um pedido recebido cujo usuário no To ou na Request-URI não casa com nenhuma conta, como um DID que o PBX coloca ali, vai para a conta dona da porta SIP onde chegou; com uma porta só, iria sempre para a primeira conta. Libere no firewall a porta de cada conta. Também aceita o caminho de um perfil JSON ou TOML ou um `Settings`. Com `register=False`, duas contas ligam uma para a outra em `phone.uri`, sem servidor. `await account.close()` remove só aquela conta: as chamadas dela terminam, ela cancela o registro e a porta SIP fica livre de novo, enquanto as outras contas e as chamadas delas continuam. O primeiro telefone fecha tudo.
+`await phone.account(user="1002", password=...)` adiciona outra conta no mesmo endpoint. Ela herda as configurações deste telefone, menos as que você passar, como outro `transport` ou `codec`, e usa a próxima porta SIP livre (5071 depois de 5070) e portas RTP acima das contas já abertas. Um pedido recebido cujo usuário no To ou na Request-URI não casa com nenhuma conta, como um DID que o PBX coloca ali, vai para a conta dona da porta SIP onde chegou; com uma porta só, iria sempre para a primeira conta. Libere no firewall a porta de cada conta. Também aceita o caminho de um perfil JSON ou TOML ou um `Settings`. Com `register=False`, duas contas ligam uma para a outra em `phone.uri`, sem servidor. `await account.close()` remove só aquela conta: as chamadas dela terminam, ela cancela o registro e a porta SIP fica livre de novo, enquanto as outras contas e as chamadas delas continuam. O primeiro telefone fecha tudo.
 
 `Limits(max_calls=4, calls_per_second=None)` dita o ritmo das chamadas feitas: `dial()` espera uma vaga e levanta `PoolTimeout` depois de `Timeouts.pool` segundos. `Timeouts(register=30, setup=30, pool=30, request=10)` define as esperas padrão.
 
@@ -71,9 +72,26 @@ Alterar `phone.settings` na mão não muda nada. Cada configuração é lida em 
 | | `record`, `record_mix` | `await call.record(path, mix=...)` |
 | | `capture_device`, `playback_device` | `await phone.configure(playback_device=...)`: na hora, para todas as contas |
 | | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | `await call.amd(amd_greeting_ms=...)`, para as decisões que ainda faltam |
-| A partir da próxima chamada | As de cima, mais `amd`, `text`, `follow_redirects`, `accept_transfers` | `await phone.configure(media="echo", ...)`, para aquela conta. Uma chamada tocando também aceita `media`, `wav`, `speaker`, `record` e `record_mix` em `call.answer(...)` |
-| Quando a conta abre | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `local_port`, `rtp_port`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi` | `await account.close()` e depois `await phone.account(...)` com os valores novos. As chamadas dela terminam; as outras contas continuam. Para a primeira conta, reabra o telefone. `register()` e `unregister()` funcionam a qualquer momento |
-| Quando o telefone abre | `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `stun_servers`, `qos`, `codec`, `ec_tail`, `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, `rx_drop_pct`, `tx_drop_pct`, `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms`, `compact_headers`, `user_agent`, `log_level`, `stats_interval`, `max_calls` | Saia do bloco `async with` e abra o telefone de novo: todas as chamadas e contas terminam. Elas pertencem ao processo, então todas as contas usam os valores do primeiro telefone, e uma conta que peça outro valor é recusada |
+| A partir da próxima chamada | As de cima, mais `codec`, `amd`, `text`, `follow_redirects`, `accept_transfers` | `await phone.configure(media="echo", ...)`, para aquela conta. Uma chamada tocando também aceita `media`, `wav`, `speaker`, `record` e `record_mix` em `call.answer(...)` |
+| Quando a conta abre | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `tls_cert_file`, `tls_key_file`, `local_port`, `rtp_port`, `rtp_range`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi` | `await account.close()` e depois `await phone.account(...)` com os valores novos. As chamadas dela terminam; as outras contas continuam. Para a primeira conta, reabra o telefone. `register()` e `unregister()` funcionam a qualquer momento |
+| Quando o telefone abre | `stun_servers`, `qos`, `ec_tail`, `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, `rx_drop_pct`, `tx_drop_pct`, `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms`, `compact_headers`, `user_agent`, `log_level`, `stats_interval`, `max_calls` | Saia do bloco `async with` e abra o telefone de novo: todas as chamadas e contas terminam. Elas pertencem ao processo, então todas as contas usam os valores do primeiro telefone, e uma conta que peça outro valor é recusada |
+
+### TLS
+
+```python
+phone = AsyncPhone(server="pbx.example.com", port=5061, user="1001", transport="tls")
+async with phone:
+    lab = await phone.account(server="10.0.0.5", user="2001")  # tls também
+    udp = await phone.account(user="3001", port=5060, transport="udp")
+```
+
+TLS 1.2 ou 1.3. O certificado do servidor precisa bater com `server` e vir de uma autoridade em que a máquina confia; senão a chamada ou o REGISTER falha com 503 e `PJSIP_TLS_ECERTVERIF`. Para um PBX que assina o próprio certificado, passe esse certificado em `tls_ca_file`. `tls_verify=False` aceita qualquer certificado, então quem estiver no meio do caminho consegue ler as chamadas: só em laboratório.
+
+`srtp="mandatory"` exige TLS, porque as chaves vão no SDP. `tls_cert_file` e `tls_key_file` servem para um servidor que pede certificado do cliente, e para chamadas que chegam direto neste telefone.
+
+No Windows, o TLS é o do próprio sistema: ele confere na loja de certificados do Windows, então instale ali o certificado do PBX. As três configurações de arquivo levantam `ValueError`.
+
+Uma conta envia tudo pelo transporte dela. Discar para um endereço que pede outro (`;transport=tcp` numa conta UDP) levanta `TransportError`.
 
 ## Chamadas
 
@@ -313,13 +331,13 @@ found.max_calls, found.max_accounts  # limites de um processo
 found.version, found.pjsip_version, found.platform
 ```
 
-Pergunte antes de oferecer uma escolha: as wheels publicadas não têm TLS nem vídeo, e os codecs mudam conforme a plataforma.
+Pergunte antes de oferecer uma escolha: as wheels publicadas não têm vídeo, os codecs mudam conforme a plataforma, e uma compilação sua pode não ter TLS.
 
 Todo erro da biblioteca é um `PhoneError`. Capture a subclasse, ou compare `error.kind`, um nome estável; não analise a mensagem. `error.native` é o erro do PJSIP por trás dele (`status`, `title`, `reason`), ou `None`.
 
 | Classe | `kind` | Quando |
 |---|---|---|
-| `TransportError` | `transport` | Transporte que a compilação não tem (TLS), handshake TLS, resolução de nome, STUN/TURN/ICE |
+| `TransportError` | `transport` | Transporte que a compilação não tem, ou diferente do que o endereço pede; handshake e certificado TLS, resolução de nome, STUN/TURN/ICE |
 | `PortInUse` (um `TransportError`) | `port` | A porta SIP está ocupada |
 | `CapacityError` | `capacity` | Chamadas, contas ou portas de mídia demais para o processo |
 | `PoolTimeout` (também um `WaitTimeout`) | `capacity` | Nenhuma vaga de `Limits.max_calls` a tempo |

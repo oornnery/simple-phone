@@ -108,7 +108,8 @@ class AsyncPhone(PhoneEvents):
         """Where to dial this account (with the port when not registered)."""
         s = self.settings
         port = f":{s.local_port}" if not s.register and s.local_port else ""
-        return f"sip:{s.user}@{s.domain}{port}"
+        kind = "" if s.transport == "udp" else f";transport={s.transport}"
+        return f"sip:{s.user}@{s.domain}{port}{kind}"
 
     # -- lifecycle --
 
@@ -170,17 +171,18 @@ class AsyncPhone(PhoneEvents):
             await phone.account(Settings(...))
         """
         hub = self._require()
+        accounts = [phone.settings for phone in hub.phones.values()]
         if isinstance(settings, Settings):
             settings = replace(settings, **fields)
         elif settings is not None:  # a profile path
-            settings, variable = load_account(settings, self.settings, len(hub.phones))
+            settings, variable = load_account(settings, self.settings, accounts)
             password = password or os.environ.get(variable)
         elif "user" not in fields:
             raise ValueError("account() needs user=... (or Settings, or a profile)")
         else:
             values = {"account_id": fields["user"], **fields}
-            settings = derive_account(self.settings, values, len(hub.phones))
-        used = {phone.settings.local_port for phone in hub.phones.values()}
+            settings = derive_account(self.settings, values, accounts)
+        used = {account.local_port for account in accounts}
         port = settings.local_port
         while port and port in used:  # e.g. Settings() left at its default port
             port += 1

@@ -1,4 +1,8 @@
 /* Build-time limits for the bundled PJSIP. Applied by scripts/build_pjsip.sh. */
+#ifdef _WIN32  /* TLS from Windows itself; elsewhere configure finds OpenSSL */
+#define PJ_HAS_SSL_SOCK          1
+#define PJ_SSL_SOCK_IMP          PJ_SSL_SOCK_IMP_SCHANNEL
+#endif
 #define PJSUA_MAX_ACC            64     /* upstream default: 8   */
 #define PJSUA_MAX_CALLS          128    /* upstream default: 4   */
 #define PJSUA_MAX_PLAYERS        128    /* upstream default: 32  */

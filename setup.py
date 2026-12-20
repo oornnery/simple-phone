@@ -32,10 +32,15 @@ def link_args():
     another PJSIP from /usr/lib or /usr/local/lib that was not built as PIC."""
     args = []
     for arg in pkg_config("--libs"):
-        archive = PREFIX / "lib" / f"lib{arg[2:]}.a"
-        args.append(str(archive) if arg.startswith("-l") and archive.is_file() else arg)
-    # strip symbols: GNU ld and Apple ld spell it differently
-    return args + ["-Wl,-x" if sys.platform == "darwin" else "-Wl,--strip-all"]
+        folders = (PREFIX / "lib", PREFIX / "openssl" / "lib")
+        archives = [folder / f"lib{arg[2:]}.a" for folder in folders]
+        found = [str(a) for a in archives if arg.startswith("-l") and a.is_file()]
+        args.append(found[0] if found else arg)
+    if sys.platform == "darwin":  # strip symbols: Apple ld and GNU ld differ
+        return [*args, "-Wl,-x"]
+    # exclude-libs: some Pythons carry an OpenSSL of their own in the program
+    # (uv's do), and its symbols would replace the ones linked in here.
+    return [*args, "-Wl,--strip-all", "-Wl,--exclude-libs,ALL"]
 
 
 def unix_build():

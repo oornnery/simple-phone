@@ -63,7 +63,7 @@ simple-phone call 1002 --server pbx --user 1001 --media wav --wav reference.wav 
 | `--domain` | Domain of the SIP identity | `--server` |
 | `--proxy` | Outbound proxy, e.g. `'sip:10.0.0.1:5060;lr'` (quote the `;`) | none |
 | `--no-register` | No REGISTER (IP-authenticated trunk) | registers |
-| `--transport` | `udp`, `tcp` or `tls` (the published wheels have no TLS; it needs a build with `PJSIP_TLS=1`) | udp |
+| `--transport` | `udp`, `tcp` or `tls` ([TLS](api.md#tls)) | udp |
 | `--local-port`, `--rtp-port` | Local SIP port; first of 100 RTP ports | 5070, 40000 |
 | `--profile FILE` | JSON with any `Settings` fields, plus `password_env` | |
 | `--password-env` | Variable that holds the password | `SIP_PASSWORD` |

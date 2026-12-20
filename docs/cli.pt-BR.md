@@ -63,7 +63,7 @@ simple-phone call 1002 --server pbx --user 1001 --media wav --wav reference.wav 
 | `--domain` | Domínio da identidade SIP | `--server` |
 | `--proxy` | Proxy de saída, ex.: `'sip:10.0.0.1:5060;lr'` (aspas por causa do `;`) | nenhum |
 | `--no-register` | Sem REGISTER (trunk autenticado por IP) | registra |
-| `--transport` | `udp`, `tcp` ou `tls` (as wheels publicadas não têm TLS; exige compilar com `PJSIP_TLS=1`) | udp |
+| `--transport` | `udp`, `tcp` ou `tls` ([TLS](api.pt-BR.md#tls)) | udp |
 | `--local-port`, `--rtp-port` | Porta SIP local; primeira de 100 portas RTP | 5070, 40000 |
 | `--profile ARQUIVO` | JSON com quaisquer campos de `Settings`, mais `password_env` | |
 | `--password-env` | Variável com a senha | `SIP_PASSWORD` |

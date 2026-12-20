@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Static PIC PJSIP + Python-independent SWIG wrapper.
-# PJSIP_VERSION=2.17; PJSIP_TLS=0|1; PJSIP_JOBS=<parallel make jobs>
+# PJSIP_VERSION=2.17; PJSIP_TLS=1|0; PJSIP_JOBS=<parallel make jobs>
+# OPENSSL_VERSION=3.5.10 (LTS), built static into the prefix when TLS is on.
 # PJSIP_PREFIX=<repo>/build/pjsip; PJSIP_SRC=<repo>/build/pjproject
 # --check only validates existing outputs; it never downloads or compiles.
 set -euo pipefail
@@ -13,7 +14,10 @@ OUT="$ROOT/src/simple_phone/_native"
 absolute() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 PREFIX="$(absolute "$PREFIX")"
 SRC="$(absolute "$SRC")"
-TLS="${PJSIP_TLS:-0}"
+TLS="${PJSIP_TLS:-1}"
+OPENSSL_VERSION="${OPENSSL_VERSION:-3.5.10}"
+OPENSSL_SRC="$ROOT/build/openssl"
+SSL_PREFIX="$PREFIX/openssl"
 case "$TLS" in 0|1) ;; *) echo "PJSIP_TLS must be 0 or 1" >&2; exit 2 ;; esac
 case "${1:-}" in
     ""|--check) ;;
@@ -40,6 +44,10 @@ check_outputs() {
     [[ "$compiled_tls" == "$TLS" ]] || {
         echo "Native TLS configuration differs from PJSIP_TLS=$TLS" >&2; return 1;
     }
+    [[ "$TLS" == 0 ]] || grep -qs "^Version: ${OPENSSL_VERSION//./\\.}$" \
+        "$SSL_PREFIX/lib/pkgconfig/openssl.pc" || {
+        echo "Native OpenSSL differs from OPENSSL_VERSION=$OPENSSL_VERSION" >&2; return 1;
+    }
     compgen -G "$PREFIX/lib/libpjsua2*.a" >/dev/null || return 1
     grep -q "def setCompactForm" "$OUT/pjsua2.py" || {
         echo "Native wrapper predates packaging/pjsua2_extra.i" >&2; return 1;
@@ -62,14 +70,33 @@ fi
 if [[ "$(uname)" == Linux ]]; then  # macOS uses CoreAudio
     pkg-config --exists alsa || { echo "Install the ALSA development headers first." >&2; exit 1; }
 fi
-SSL_ARGS=(--disable-ssl)
-if [[ "$TLS" == 1 ]]; then
-    pkg-config --exists openssl || { echo "TLS needs OpenSSL development headers." >&2; exit 1; }
-    SSL_ARGS=()
-fi
 JOBS="${PJSIP_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "PJSIP_JOBS must be positive." >&2; exit 2; }
 mkdir -p "$OUT" "$(dirname "$SRC")" "$PREFIX"
+# Static, so a wheel needs no OpenSSL of the system (and no other version of it
+# can take its place). Only the libraries: no programs, tests or manuals.
+build_openssl() {
+    [[ -f "$SSL_PREFIX/lib/pkgconfig/openssl.pc" ]] \
+        && grep -q "^Version: ${OPENSSL_VERSION//./\\.}$" "$SSL_PREFIX/lib/pkgconfig/openssl.pc" \
+        && return
+    local source="$OPENSSL_SRC-$OPENSSL_VERSION"
+    if [[ ! -d "$source" ]]; then
+        git clone --depth 1 --branch "openssl-$OPENSSL_VERSION" \
+            https://github.com/openssl/openssl.git "$source"
+    fi
+    (
+        cd "$source"
+        ./Configure --prefix="$SSL_PREFIX" --openssldir=/etc/ssl --libdir=lib \
+            no-shared no-module no-apps no-tests no-docs -fPIC
+        make -j"$JOBS"
+        make install_dev
+    )
+}
+SSL_ARGS=(--disable-ssl)
+if [[ "$TLS" == 1 ]]; then
+    build_openssl
+    SSL_ARGS=(--with-ssl="$SSL_PREFIX")
+fi
 if [[ ! -d "$SRC" ]]; then
     git clone --depth 1 --branch "$VERSION" https://github.com/pjsip/pjproject.git "$SRC"
 fi

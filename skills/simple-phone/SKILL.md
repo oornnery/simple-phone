@@ -124,11 +124,11 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 |---|---|
 | `server`, `user`, `port`, `domain`, `proxy`, `auth_user` | Where and as whom to register |
 | `register=False` | A trunk authenticated by IP, or local accounts |
-| `transport` | `udp` (default), `tcp`, `tls` (the published wheels have no TLS: it raises `TransportError`; check `(await phone.capabilities()).tls`) |
-| `local_port`, `rtp_port` | SIP port (5070) and the first of 100 RTP ports (40000); each extra account takes the next free SIP port |
+| `transport` | `udp` (default), `tcp`, `tls` with `port=5061`; each account has its own. A self-signed PBX needs `tls_ca_file` |
+| `local_port`, `rtp_port` | SIP port (5070) and the first RTP port (40000), with `rtp_range` (100) after it: raise that for more than 50 calls on one account; each extra account takes the next free SIP port |
 | `media` + `wav` | What a call sends: `silent` (default), `echo`, `wav`, `mic` |
 | `record`, `speaker` | Save received audio to a WAV; play it on the sound card |
-| `codec` | `auto`, or a list such as `PCMA,PCMU` |
+| `codec` | `auto`, or a list such as `G722,PCMU`, for each account and, with `configure()`, each call |
 | `amd` | Classify who answered outgoing calls (on by default) |
 | `stun_servers`, `public_address`, `ice`, `srtp` | NAT and media security |
 | `user_agent` | `User-Agent` header on every request; none by default |
@@ -183,14 +183,14 @@ await phone.subscribe("1002")  # Presence events; dialog=True for BLF
 - **A REGISTER 401 or 407 that reaches you is final.** PJSUA already answered the challenge: the password or `auth_user` is wrong.
 - **`ANSWERED` does not mean audible.** RTP can carry silence. To prove audio both ways, run `simple-phone answer --media echo` on one side and send a WAV with `--record back.wav` from the other.
 - **`hold()` and `unhold()` wait for the re-INVITE answer.** Await one before the other.
-- **Some settings belong to the process, not the account:** `user_agent`, `compact_headers`, `qos`, `ptime`, `vad`, the jitter buffer, `rx_drop_pct`/`tx_drop_pct`, the `sip_*_ms` timers and the codecs. Every account of the phone shares them, and `phone.account()` with a different value raises `ValueError` ("shared by all accounts, set on the first one"). Simulated loss therefore drops packets on both local accounts.
+- **Some settings belong to the process, not the account:** `user_agent`, `compact_headers`, `qos`, `ptime`, `vad`, the jitter buffer, `rx_drop_pct`/`tx_drop_pct` and the `sip_*_ms` timers. Every account of the phone shares them, and `phone.account()` with a different value raises `ValueError` ("shared by all accounts, set on the first one"). Simulated loss therefore drops packets on both local accounts.
 - **Each account has its own SIP port**, the next free one after the first account's `local_port`. A call to a number no account has (a DID the PBX puts in To) goes to the account whose port it reached, so open every account's port in the firewall.
 - **RTCP-XR is slow to arrive:** with `rtcp_xr=True`, PJSIP sends its first XR report 10 to 25 s into the call, so `xr`/`peer_xr` stay `None` in shorter calls. R factor and MOS in it are `None`: PJSIP does not compute them; use `mos_estimated`.
 - **One subscription per buddy:** presence or dialog (BLF), not both.
 - **`wait_for` raises `CallFailed` if the call ends first**, and `WaitTimeout` on timeout. Catch them where a missing event is an expected outcome.
 - **Handlers can be plain functions or `async def`.** An exception in one is logged and kept in `phone.errors`; it does not stop the phone. Check `phone.errors` in tests.
 - **Cancelling is safe.** Cancel the task inside `dial`, `call`, `answer`, `play` or `hangup` (or use `asyncio.timeout()`): no call, player or slot is left behind, and a cancelled `hangup()` still hangs up.
-- **Settings are read at fixed moments.** `await phone.configure(media=...)` changes what the next call reads (media, wav, speaker, record, amd, text), and moves the calls in progress to another `capture_device` or `playback_device`; account fields need `account.close()` and `phone.account()` again; process fields (codec, transport, timers) need the phone reopened. The table is in [references/api.md](references/api.md).
+- **Settings are read at fixed moments.** `await phone.configure(media=...)` changes what the next call reads (media, wav, speaker, record, codec, amd, text), and moves the calls in progress to another `capture_device` or `playback_device`; account fields need `account.close()` and `phone.account()` again; process fields (codec, transport, timers) need the phone reopened. The table is in [references/api.md](references/api.md).
 - **No sound card (CI, containers):** use `media="silent"`, `"echo"` or `"wav"`, never `"mic"` or `speaker`.
 - **Raw PJSUA2** is available as `from simple_phone import pjsua2 as pj`, but stay on the API unless a feature is missing: PJSUA2 objects must be touched only from the engine thread, and a wrong lifetime crashes the process.
 

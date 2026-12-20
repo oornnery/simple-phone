@@ -8,13 +8,7 @@ from pathlib import Path
 from .config import Config
 
 ENDPOINT_FIELDS = {
-    "transport",
-    "bind_address",
-    "public_address",
     "stun_servers",
-    "tls_ca_file",
-    "tls_verify",
-    "codec",
     "capture_device",
     "playback_device",
     "ec_tail",
@@ -51,22 +45,23 @@ def load_profile(path):
     return profile
 
 
-def load_account(path, base: Config, index: int = 1) -> tuple[Config, str]:
+def load_account(path, base: Config, accounts: list[Config]) -> tuple[Config, str]:
     """Another SIP identity on the same endpoint, with its own RTP range/media."""
     values = load_profile(path)
     password_env = values.pop("password_env", "SIP_PASSWORD")
     values.setdefault("account_id", Path(path).stem)
-    return derive_account(base, values, index), password_env
+    return derive_account(base, values, accounts), password_env
 
 
-def derive_account(base: Config, values: dict, index: int = 1) -> Config:
-    """`values` over `base`, as another identity with its own RTP range."""
+def derive_account(base: Config, values: dict, accounts: list[Config]) -> Config:
+    """`values` over `base`, as another identity with its own RTP range, above
+    the ones of the `accounts` already open."""
     # A different identity must not silently reuse the main account's login
     # or routing. Media/device defaults can still be inherited.
     values = {
-        "rtp_port": base.rtp_port + 200 * index,
+        "rtp_port": (max(a.rtp_port + a.rtp_range for a in accounts) + 101) // 2 * 2,
         # its own SIP port: incoming calls are routed by the port they reach
-        "local_port": base.local_port + index if base.local_port else 0,
+        "local_port": base.local_port + len(accounts) if base.local_port else 0,
         "auth_user": None,
         **values,
     }

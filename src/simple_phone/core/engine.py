@@ -9,9 +9,11 @@ asyncio call_soon_threadsafe for a web server, ...).
 """
 
 import queue
+import sys
 import threading
 import time
 import traceback
+import warnings
 from concurrent.futures import Future
 
 from .._native import pjsua2 as pj
@@ -87,6 +89,14 @@ class Engine:
         self.stopping.set()
         if self.thread is not None:
             self.thread.join(timeout)
+            if self.thread.is_alive():  # no new phone can open until it ends
+                frame = sys._current_frames().get(self.thread.ident)
+                where = "".join(traceback.format_stack(frame)) if frame else ""
+                warnings.warn(
+                    f"PJSIP is still closing after {timeout} s, at:\n{where}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
 
     def __enter__(self):
         return self.start()

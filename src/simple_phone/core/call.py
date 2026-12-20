@@ -25,6 +25,7 @@ from .metrics import (
     xr,
 )
 from .recording import Recording
+from .sdp import codec_names, keep_codecs
 from .sip import SipMessage
 
 TAP_RATE = 8000  # received audio handed to Python: 16-bit mono, 20 ms frames
@@ -253,6 +254,10 @@ class Call(pj.Call):
         if source == pj.PJSIP_EVENT_TIMER or code == 408:
             return "network", "timeout"
         return "local", self.end_kind()  # e.g. replaced by a transfer
+
+    def onCallSdpCreated(self, prm):
+        names = codec_names(self.config.codec)
+        prm.sdp.wholeSdp = keep_codecs(prm.sdp.wholeSdp, names)
 
     def onCallState(self, prm):
         info = self.getInfo()

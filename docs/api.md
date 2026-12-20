@@ -31,11 +31,12 @@ The most used settings:
 | `server`, `user` | Registrar and extension | required |
 | `port`, `domain`, `proxy`, `auth_user` | Registrar port, identity domain, outbound proxy, Digest login | 5060, `server`, none, `user` |
 | `register` | Send REGISTER. `False` for a trunk, or for calls between local accounts | `True` |
-| `transport` | `udp`, `tcp`, `tls`. The published wheels are built without TLS: `tls` raises `PhoneError` ("Unsupported transport") (a `TransportError`; ask `phone.capabilities()` first) unless you build with `PJSIP_TLS=1` ([development.md](development.md)) | `udp` |
-| `local_port`, `rtp_port` | Local SIP port; first of 100 RTP ports | 5070, 40000 |
+| `transport` | `udp`, `tcp`, `tls`, for each account. See [TLS](#tls) | `udp` |
+| `tls_ca_file`, `tls_verify`, `tls_cert_file`, `tls_key_file` | Who signs the server's certificate; whether to check it; the certificate and key we present (PEM) | the system's, `True`, none |
+| `local_port`, `rtp_port`, `rtp_range` | Local SIP port; first RTP port and how many follow it. A call takes two, so 100 is about 50 calls on one account | 5070, 40000, 100 |
 | `media`, `wav`, `wav_loop` | What a call sends: `silent`, `echo`, `wav`, `mic` | `silent` |
 | `speaker`, `record`, `record_mix` | Play received audio; record the call to a WAV, keeping `received` audio, `both` sides mixed, or `stereo` (left received, right sent) | off, off, `received` |
-| `codec` | `auto`, or names such as `PCMA,PCMU,opus` | `auto` |
+| `codec` | `auto` (PCMA, PCMU), or names such as `G722,PCMU`, in order of preference. Each account offers and accepts only its own | `auto` |
 | `amd` | Classify who answers outgoing calls | `True` |
 | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | AMD limits; see [docs/cli.md](cli.md#who-answered-amd) | 2500, 2000, 800, 5000, 400, 6 |
 | `srtp`, `ice`, `stun_servers`, `public_address` | Media security and NAT | off |
@@ -56,7 +57,7 @@ The most used settings:
 | `rx_drop_pct`, `tx_drop_pct` | Drop this percentage of received or sent RTP: packet loss without `netem`. Process-wide | 0 |
 | `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms` | SIP transaction timers (RFC 3261) and the wait before a request fails with 408. Process-wide | 500, 4000, 5000, 32000 |
 
-`await phone.account(user="1002", password=...)` adds another account on the same endpoint. It keeps this phone's settings except the ones you pass, takes the next free SIP port (5071 after 5070) and RTP ports 200 above the last account. An incoming request whose To or Request-URI user matches no account, such as a DID a PBX puts there, goes to the account that owns the SIP port it reached; with one shared port it would always go to the first account. Open firewalls for every account's port. It also takes a JSON or TOML profile path or a `Settings`. With `register=False`, two accounts can call each other at `phone.uri`, with no server. `await account.close()` removes that account alone: its calls end, it unregisters and its SIP port is free again, while the other accounts and their calls go on. The first phone closes everything.
+`await phone.account(user="1002", password=...)` adds another account on the same endpoint. It keeps this phone's settings except the ones you pass, such as another `transport` or `codec`, and takes the next free SIP port (5071 after 5070) and RTP ports above the accounts already open. An incoming request whose To or Request-URI user matches no account, such as a DID a PBX puts there, goes to the account that owns the SIP port it reached; with one shared port it would always go to the first account. Open firewalls for every account's port. It also takes a JSON or TOML profile path or a `Settings`. With `register=False`, two accounts can call each other at `phone.uri`, with no server. `await account.close()` removes that account alone: its calls end, it unregisters and its SIP port is free again, while the other accounts and their calls go on. The first phone closes everything.
 
 `Limits(max_calls=4, calls_per_second=None)` paces outgoing calls: `dial()` waits for a free slot and raises `PoolTimeout` after `Timeouts.pool` seconds. `Timeouts(register=30, setup=30, pool=30, request=10)` sets the default waits.
 
@@ -71,9 +72,26 @@ Changing `phone.settings` by hand changes nothing. Each setting is read at one o
 | | `record`, `record_mix` | `await call.record(path, mix=...)` |
 | | `capture_device`, `playback_device` | `await phone.configure(playback_device=...)`: at once, for every account |
 | | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | `await call.amd(amd_greeting_ms=...)`, for the decisions still to come |
-| From the next call | Those above, and `amd`, `text`, `follow_redirects`, `accept_transfers` | `await phone.configure(media="echo", ...)`, for that account. A ringing call also takes `media`, `wav`, `speaker`, `record` and `record_mix` in `call.answer(...)` |
-| When the account opens | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `local_port`, `rtp_port`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi` | `await account.close()`, then `await phone.account(...)` with the new values. Its calls end; the other accounts go on. For the first account, reopen the phone. `register()` and `unregister()` work at any time |
-| When the phone opens | `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `stun_servers`, `qos`, `codec`, `ec_tail`, `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, `rx_drop_pct`, `tx_drop_pct`, `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms`, `compact_headers`, `user_agent`, `log_level`, `stats_interval`, `max_calls` | Leave the `async with` block and open the phone again: every call and account ends. They belong to the process, so every account shares the first phone's values, and an account that asks for another value is refused |
+| From the next call | Those above, and `codec`, `amd`, `text`, `follow_redirects`, `accept_transfers` | `await phone.configure(media="echo", ...)`, for that account. A ringing call also takes `media`, `wav`, `speaker`, `record` and `record_mix` in `call.answer(...)` |
+| When the account opens | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `tls_cert_file`, `tls_key_file`, `local_port`, `rtp_port`, `rtp_range`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi` | `await account.close()`, then `await phone.account(...)` with the new values. Its calls end; the other accounts go on. For the first account, reopen the phone. `register()` and `unregister()` work at any time |
+| When the phone opens | `stun_servers`, `qos`, `ec_tail`, `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, `rx_drop_pct`, `tx_drop_pct`, `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms`, `compact_headers`, `user_agent`, `log_level`, `stats_interval`, `max_calls` | Leave the `async with` block and open the phone again: every call and account ends. They belong to the process, so every account shares the first phone's values, and an account that asks for another value is refused |
+
+### TLS
+
+```python
+phone = AsyncPhone(server="pbx.example.com", port=5061, user="1001", transport="tls")
+async with phone:
+    lab = await phone.account(server="10.0.0.5", user="2001")  # tls too
+    udp = await phone.account(user="3001", port=5060, transport="udp")
+```
+
+TLS 1.2 or 1.3. The server's certificate must match `server` and come from an authority the machine trusts; otherwise the call or the REGISTER fails with 503 and `PJSIP_TLS_ECERTVERIF`. For a PBX that signs its own, pass its certificate in `tls_ca_file`. `tls_verify=False` accepts any certificate, so anyone in the middle can read the calls: keep it for a lab.
+
+`srtp="mandatory"` needs TLS, because the keys travel in the SDP. `tls_cert_file` and `tls_key_file` are for a server that asks for a client certificate, and for calls that reach this phone directly.
+
+On Windows, TLS is the system's own: it checks against the Windows certificate store, so install the PBX's certificate there. The three file settings raise `ValueError`.
+
+An account sends everything over its own transport. Dialling an address that asks for another one (`;transport=tcp` from a UDP account) raises `TransportError`.
 
 ## Calls
 
@@ -303,19 +321,19 @@ Any object with `async transcribe(pcm, rate)` works as STT, and any object with 
 ```python
 found = await phone.capabilities()
 found.tls, found.srtp, found.video  # what this build of PJSIP has
-found.transports  # ("udp", "tcp"), plus "tls" when the build has it
+found.transports  # ("udp", "tcp", "tls")
 found.codecs  # ("PCMU/8000/1", "PCMA/8000/1", ...), in priority order
 found.max_calls, found.max_accounts  # limits of one process
 found.version, found.pjsip_version, found.platform
 ```
 
-Ask before you offer a choice: the published wheels have no TLS and no video, and the codecs differ by platform.
+Ask before you offer a choice: the published wheels have no video, the codecs differ by platform, and a build of your own may have no TLS.
 
 Every error of the library is a `PhoneError`. Catch the subclass, or compare `error.kind`, a stable name; do not parse the message. `error.native` is the PJSIP error behind it (`status`, `title`, `reason`), or `None`.
 
 | Class | `kind` | When |
 |---|---|---|
-| `TransportError` | `transport` | Transport unsupported in this build (TLS), TLS handshake, name resolution, STUN/TURN/ICE |
+| `TransportError` | `transport` | Transport unsupported in this build, or not the one the address asks for; TLS handshake and certificate, name resolution, STUN/TURN/ICE |
 | `PortInUse` (a `TransportError`) | `port` | The SIP port is taken |
 | `CapacityError` | `capacity` | Too many calls, accounts or media ports for the process |
 | `PoolTimeout` (also a `WaitTimeout`) | `capacity` | No free slot of `Limits.max_calls` in time |

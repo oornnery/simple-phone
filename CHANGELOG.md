@@ -6,6 +6,12 @@
 - `Report` says who ended the call and why (`ended_by`, `end_reason`, `end_cause`) and the post-dial delay (`pdd_seconds`). `report.stats.metrics` gives each measure its unit and source (measured here, or told by the far end) and `None` without a sample. `report.to_json()` and `to_dict()`.
 - Evidence of a call: `call.trace.ladder()`, `text()` and `save(path)`, as text or as a `.pcapng` rebuilt from the log and marked so. Passwords and keys are removed. On the command line, `--save-trace FILE`.
 - Sound devices during a call: `phone.configure(playback_device=...)` moves the calls in progress to the new device, for every account. When the card fails, the calls go on without it and `AsyncPhone.DeviceLost` says so. `devices()` sees what was plugged in since the phone opened, while no card is in use.
+- TLS in the wheels of every platform: `transport="tls"`, with TLS 1.2 and 1.3 and the server's certificate checked. Linux and macOS carry OpenSSL 3.5, linked in; Windows uses its own TLS and certificate store. New settings `tls_cert_file` and `tls_key_file`. With TLS, `srtp="mandatory"` works. The Linux and macOS wheels, as a whole, are under GPL-3.0-or-later because of OpenSSL's license ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+- Each account has its own `transport`, `bind_address`, `public_address` and TLS settings: UDP, TCP and TLS on one phone. `phone.uri` ends in `;transport=tcp` or `tls` when it is not UDP.
+- Each account has its own `codec` list, and `configure(codec=...)` changes it for the next call.
+- `rtp_range`: how many RTP ports an account has (100 by default). Raise it for more than 50 calls on one account. A new account takes the ports above the ones already open.
+- Closing a phone that takes more than 15 seconds gives a `RuntimeWarning` that says where PJSIP is, instead of nothing.
+- Fixed: a call PJSIP refused at once (e.g. a TCP address dialled from a UDP account) raised `KeyError` instead of the `TransportError` behind it.
 - Fixed: with `ice=True`, the INVITE we sent was missing from the call's SIP events and ladder. It leaves after the candidates are gathered, when the call was no longer marked as dialling.
 
 ## 0.1.26

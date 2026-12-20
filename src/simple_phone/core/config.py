@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+AUTO_CODECS = ("PCMA", "PCMU")  # what codec="auto" means
 MEDIA_MODES = ("silent", "echo", "wav", "mic")
 RECORD_MIXES = ("received", "both", "stereo")
 MAX_CALLS = 128  # PJSUA_MAX_CALLS in packaging/config_site.h
@@ -26,18 +27,19 @@ CHOICES = {
 # next call. The rest is fixed when the account or the endpoint opens.
 NEXT_CALL = {
     "media", "wav", "wav_loop", "speaker", "record", "record_mix", "capture_device",
-    "playback_device", "follow_redirects", "accept_transfers", "text", "amd",
+    "playback_device", "codec", "follow_redirects", "accept_transfers", "text", "amd",
     "amd_initial_silence_ms", "amd_greeting_ms", "amd_after_greeting_silence_ms",
     "amd_total_ms", "amd_voice_rms", "amd_max_words",
 }  # fmt: skip
 # One sound card per process: configure() changes these for every account, at
 # once when the card is in use.
 DEVICES = {"capture_device", "playback_device"}
-RANGES = {  # rtp_port: room for the 100 RTP ports above it
+RANGES = {
     "max_calls": (1, MAX_CALLS),
     "port": (1, 65535),
     "local_port": (0, 65535),
-    "rtp_port": (1024, 65434),
+    "rtp_port": (1024, 65534),
+    "rtp_range": (2, 64510),
     "amd_initial_silence_ms": (100, 60000),
     "amd_greeting_ms": (100, 60000),
     "amd_after_greeting_silence_ms": (100, 60000),
@@ -106,6 +108,7 @@ class Config:
     # network and timing
     local_port: int = 5070
     rtp_port: int = 40000
+    rtp_range: int = 100  # ports from rtp_port on: a call takes two (RTP, RTCP)
     log_level: int = 3
     stats_interval: float = 1
     transport: str = "udp"
@@ -118,6 +121,8 @@ class Config:
     turn_password: str = ""
     tls_ca_file: str = ""
     tls_verify: bool = True
+    tls_cert_file: str = ""  # PEM certificate we present (mutual TLS, incoming)
+    tls_key_file: str = ""  # its private key
     srtp: str = "disabled"
     keepalive: int = 15  # UDP keep-alive to the registrar, s; 0: off
     contact_rewrite: bool = True  # Contact from the address the registrar saw
@@ -154,6 +159,8 @@ class Config:
                 raise ValueError(f"{name} must be between {low} and {high}")
         if self.rtp_port % 2:
             raise ValueError("rtp_port must be even")
+        if self.rtp_port + self.rtp_range > 65535:
+            raise ValueError("rtp_port + rtp_range must fit below 65536")
         if 0 < self.session_expires < 90:
             raise ValueError("session_expires must be 0 or at least 90 (RFC 4028)")
         if any(c in self.display_name + self.user_agent for c in "\r\n"):

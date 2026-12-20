@@ -47,4 +47,4 @@ Quebrar qualquer uma destas regras derruba o processo:
 
 ## Build
 
-O `scripts/build_pjsip.sh` compila o PJSIP 2.17 como bibliotecas estáticas PIC, com os limites de `packaging/config_site.h` (128 chamadas, 64 contas, players, gravadores e buddies), sem vídeo e, por padrão, sem TLS. Depois gera o wrapper SWIG em `_native/`. O `setup.py` compila esse wrapper e o linka às bibliotecas estáticas, então o wheel só precisa da `libasound.so.2` do sistema.
+O `scripts/build_pjsip.sh` compila o PJSIP 2.17 como bibliotecas estáticas PIC, com os limites de `packaging/config_site.h` (128 chamadas, 64 contas, players, gravadores e buddies), sem vídeo, com um OpenSSL estático para o TLS (o Windows usa o Schannel, dele mesmo). Depois gera o wrapper SWIG em `_native/`. O `setup.py` compila esse wrapper e o linka às bibliotecas estáticas, então o wheel só precisa da `libasound.so.2` do sistema.

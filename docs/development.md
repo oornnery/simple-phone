@@ -4,11 +4,10 @@
 
 ## Requirements
 
-Python 3.14, uv ≥ 0.13.7, git, a C/C++ compiler, make, pkg-config, SWIG ≥ 4.2 and the ALSA headers. Add the OpenSSL headers for TLS. Docker is optional; you need it only for the tests against Asterisk.
+Python 3.14, uv ≥ 0.13.7, git, a C/C++ compiler, make, pkg-config, SWIG ≥ 4.2 and the ALSA headers. OpenSSL is built from source, which needs perl. Docker is optional; you need it only for the tests against Asterisk.
 
 ```bash
 sudo apt-get install build-essential git pkg-config swig libasound2-dev   # Ubuntu 24.04
-sudo apt-get install libssl-dev                                           # for PJSIP_TLS=1
 ```
 
 ## Scripts
@@ -45,7 +44,8 @@ Asterisk runs on the host network, so SIP and RTP need no port mapping. `ASTERIS
 | `PJSIP_VERSION` | `2.17` | Tag to build |
 | `PJSIP_PREFIX` | `build/pjsip` | Where the static libraries go |
 | `PJSIP_SRC` | `build/pjproject` | PJPROJECT checkout |
-| `PJSIP_TLS` | `0` | `1` builds with OpenSSL |
+| `PJSIP_TLS` | `1` | `0` builds without TLS, and without OpenSSL |
+| `OPENSSL_VERSION` | `3.5.10` | The OpenSSL release linked in (Linux, macOS) |
 | `PJSIP_JOBS` | `nproc` | Parallel make jobs |
 
 Use the same `PJSIP_TLS` for `dev.sh` and `build.sh`. `--check` compares version, limits, TLS and the wrapper, and never reuses a prefix that does not match.
@@ -65,7 +65,7 @@ uv build --wheel                      # setup.py links build\pjproject's .lib fi
 
 From WSL, `bash scripts/ci-windows.sh` copies the checkout to `C:\sp\simple-phone` (`WIN_DIR`) and runs `scripts\ci-windows.bat` there: PJSIP, the wheel, its check, the PJSUA2 and unit tests, the same steps as the release. On Linux, `check.sh` also type-checks for Windows and runs the command's tests in cp1252, the encoding of a Windows pipe.
 
-`PJSIP_SRC` points at another PJPROJECT checkout, `SWIG` at another swig.exe. The Windows build has PJSIP's built-in codecs only (no opus) and no TLS.
+`PJSIP_SRC` points at another PJPROJECT checkout, `SWIG` at another swig.exe. The Windows build has PJSIP's built-in codecs only (no opus), and TLS from Schannel.
 
 ## CI
 

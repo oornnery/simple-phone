@@ -7,6 +7,7 @@ import ctypes
 import gc
 import os
 import re
+import ssl
 import sys
 import time
 from dataclasses import replace
@@ -27,6 +28,7 @@ from .config import (
     SESSION_TIMER,
 )
 from .profiles import ENDPOINT_FIELDS
+from .sdp import codec_names
 from .sip import dialog_state, parse_trace
 
 DEFAULT_CAPTURE, DEFAULT_PLAYBACK = -1, -2
@@ -254,25 +256,12 @@ class Endpoint:
                 opt.sip_t1_ms, opt.sip_t2_ms, opt.sip_t4_ms, opt.sip_timeout_ms
             )
             pj.routeIncomingByTransport()
-            self.transport_id = self.create_transport(opt.local_port)
+            self.transport_id = self.create_transport(opt)
             self.lib.libStart()
             self.setup_audio()
-            wanted = ["PCMA", "PCMU"] if opt.codec == "auto" else opt.codec.split(",")
-            found = set()
             for codec in self.lib.codecEnum2():
-                name = codec.codecId.split("/")[0].upper()
-                rank = next(
-                    (i for i, c in enumerate(wanted) if c.upper() == name), None
-                )
-                self.lib.codecSetPriority(
-                    codec.codecId, 255 - rank if rank is not None else 0
-                )
-                if rank is not None:
-                    found.add(wanted[rank])
-            if set(wanted) - found:
-                raise ValueError(
-                    f"Codec unavailable in this build: {sorted(set(wanted) - found)}"
-                )
+                self.lib.codecSetPriority(codec.codecId, 0)
+            self.enable_codecs(opt.codec)
             return self
         except BaseException:
             self.__exit__()
@@ -432,6 +421,8 @@ class Endpoint:
             )
         config = self.accounts[account_id].config if account_id else self.config
         updated = replace(config, **changes)
+        if "codec" in changes:
+            self.enable_codecs(updated.codec)
         if devices := {key: changes[key] for key in DEVICES & set(changes)}:
             self.use_devices(devices)
         for key in set(changes) - DEVICES:
@@ -476,6 +467,21 @@ class Endpoint:
     def handle_ip_change(self):
         self.lib.handleIpChange(pj.IpChangeParam())
 
+    def enable_codecs(self, setting):
+        """Let PJSUA use the codecs of `setting`. It has one list for every
+        account; each call keeps its own in its SDP (Call.onCallSdpCreated)."""
+        wanted = codec_names(setting)
+        codecs = {}
+        for codec in self.lib.codecEnum2():
+            name = codec.codecId.split("/")[0].upper()
+            codecs.setdefault(name, []).append((codec.codecId, codec.priority))
+        if missing := sorted(set(wanted) - set(codecs)):
+            raise ValueError(f"Codec unavailable in this build: {missing}")
+        for rank, name in enumerate(wanted):
+            for codec_id, priority in codecs[name]:
+                if not priority:
+                    self.lib.codecSetPriority(codec_id, 255 - rank)
+
     def validate_account(self, opt):
         if not opt.account_id or any(c.isspace() for c in opt.account_id):
             raise ValueError("account_id must be nonempty, without spaces")
@@ -495,25 +501,38 @@ class Endpoint:
         for account in self.accounts.values():
             if opt.local_port and account.config.local_port == opt.local_port:
                 raise ValueError(f"local_port {opt.local_port} is already in use")
-            if abs(account.config.rtp_port - opt.rtp_port) < 102:
+            low, high = sorted((account.config, opt), key=lambda c: c.rtp_port)
+            if low.rtp_port + low.rtp_range + 2 > high.rtp_port:
                 raise ValueError(
-                    "Accounts need separate RTP/RTCP port ranges (at least 102 ports apart)"
+                    "Accounts need separate RTP port ranges: "
+                    f"{high.rtp_port} is inside {low.rtp_port} + {low.rtp_range}"
                 )
 
-    def create_transport(self, port):
-        """A SIP transport on `port`. Each account has its own, so an incoming
+    def create_transport(self, opt):
+        """The SIP transport of an account, on its local_port. Each account has its own, so an incoming
         request whose user matches no account goes to the one owning the port
         it reached (routeIncomingByTransport in packaging/pjsua2_extra.i)."""
-        opt = self.config
         transport = pj.TransportConfig()
-        transport.port = port
+        transport.port = opt.local_port
         transport.boundAddress = opt.bind_address
         transport.publicAddress = opt.public_address
         if opt.qos:
             transport.qosType = pj.PJ_QOS_TYPE_SIGNALLING
         if opt.transport == "tls":
-            transport.tlsConfig.CaListFile = opt.tls_ca_file
-            transport.tlsConfig.verifyServer = opt.tls_verify
+            files = opt.tls_ca_file or opt.tls_cert_file or opt.tls_key_file
+            if files and sys.platform == "win32":  # Schannel would ignore them
+                raise ValueError(
+                    "tls_*_file: Windows uses its own certificate store instead"
+                )
+            tls = transport.tlsConfig
+            # Windows checks against its own store. OpenSSL is linked in, so it
+            # has no default: use the CA file of this Python's OpenSSL.
+            tls.CaListFile = (
+                opt.tls_ca_file or ssl.get_default_verify_paths().cafile or ""
+            )
+            tls.certFile, tls.privKeyFile = opt.tls_cert_file, opt.tls_key_file
+            tls.verifyServer = opt.tls_verify
+            tls.proto = pj.PJ_SSL_SOCK_PROTO_TLS1_2 | pj.PJ_SSL_SOCK_PROTO_TLS1_3
         kind = getattr(pj, f"PJSIP_TRANSPORT_{opt.transport.upper()}")
         return self.lib.transportCreate(kind, transport)
 
@@ -543,7 +562,7 @@ class Endpoint:
         if opt.proxy:
             config.sipConfig.proxies.append(opt.proxy)
         config.mediaConfig.transportConfig.port = opt.rtp_port
-        config.mediaConfig.transportConfig.portRange = 100
+        config.mediaConfig.transportConfig.portRange = opt.rtp_range
         config.mediaConfig.transportConfig.publicAddress = opt.public_address
         if opt.qos:
             config.mediaConfig.transportConfig.qosType = pj.PJ_QOS_TYPE_VOICE
@@ -570,10 +589,9 @@ class Endpoint:
     def open_account(self, password=None, config=None):
         opt = config or self.config
         self.validate_account(opt)
+        self.enable_codecs(opt.codec)
         first = not self.accounts
-        transport_id = (
-            self.transport_id if first else self.create_transport(opt.local_port)
-        )
+        transport_id = self.transport_id if first else self.create_transport(opt)
         native = self.account_config(opt, password, transport_id)
         account = Account(self, opt, password)
         account.transport_id = transport_id
@@ -647,7 +665,7 @@ class Endpoint:
         try:
             call.makeCall(destination, params)
         except pj.Error:
-            self.calls.pop(call.ref)
+            self.calls.pop(call.ref, None)  # its DISCONNECTED may have done it
             raise
         finally:
             self.dialing = None
