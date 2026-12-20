@@ -13,6 +13,7 @@
 - Every public method has a return annotation. `call.wait_for(Call.Dtmf)` is typed as returning a `Call.Dtmf`, and `call.events(Call.Sip)` as yielding `Call.Sip`.
 - The wheels ship `THIRD_PARTY_NOTICES.md` with the licenses of the code compiled into them (PJSIP, Speex, GSM, iLBC, G.722.1, libresample, libSRTP, WebRTC).
 - `simple-phone devices` and `simple-phone doctor` without a server use any free SIP port: they failed when another phone held 5070.
+- Fixed: an error kept by the program (an `except` that stores it, the results of `dial_all()`) also kept the native call alive. Destroyed after the phone closed, it crashed the process on Windows; destroyed earlier, it could cut the events of the next call.
 
 ## 0.1.25
 

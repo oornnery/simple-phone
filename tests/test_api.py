@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -651,12 +652,28 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(phone.settings.media, "silent")  # its own account only
             async with phone.call(other.uri) as call:
                 (far,) = [c for c in phone._hub.calls.values() if c.incoming]
-                native = phone._endpoint.calls[far.ref]
-                self.assertEqual(native.config.media, "echo")
-                self.assertEqual(native.config.amd_greeting_ms, 1500)
+                config = await phone._run(lambda: phone._endpoint.calls[far.ref].config)
+                self.assertEqual(config.media, "echo")
+                self.assertEqual(config.amd_greeting_ms, 1500)
                 self.assertEqual(call.state, "CONFIRMED")
             with self.assertRaises(ValueError):
                 await other.configure(transport="tcp")  # needs the phone reopened
+
+    async def test_a_kept_error_does_not_keep_the_native_call(self):
+        """Destroyed after the phone closed, it crashes the process on Windows."""
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            other = await phone.account(local("1002", "b", 46200))
+            other.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+            async with phone.call(other.uri) as call:
+                native = await phone._run(
+                    lambda: weakref.ref(phone._endpoint.calls[call.ref])
+                )
+                try:  # answered already: the core refuses, from a method of the call
+                    await call._do(lambda core: core.configure({"media": "echo"}))
+                except Exception as error:  # noqa: BLE001 - kept, as dial_all() does
+                    kept = error
+            self.assertIsNone(native())
+        self.assertIn("before answering", str(kept))
 
     async def test_errors_say_their_kind_and_the_native_cause(self):
         taken = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

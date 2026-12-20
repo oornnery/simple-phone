@@ -11,6 +11,7 @@ asyncio call_soon_threadsafe for a web server, ...).
 import queue
 import threading
 import time
+import traceback
 from concurrent.futures import Future
 
 from .._native import pjsua2 as pj
@@ -29,6 +30,15 @@ class NativeError(RuntimeError):
     def __init__(self, error, message=None):
         super().__init__(message or error.reason or error.info())
         self.status, self.title, self.reason = error.status, error.title, error.reason
+
+
+def release_locals(error):
+    """Drop the locals its tracebacks hold (the line numbers stay). Whoever
+    keeps the error would keep native objects, and destroy them on another
+    thread or after libDestroy(), which overflows the stack on Windows."""
+    while error is not None:
+        traceback.clear_frames(error.__traceback__)
+        error = error.__cause__ or error.__context__
 
 
 class Engine:
@@ -148,6 +158,7 @@ class Engine:
             except pj.Error as exc:
                 future.set_exception(NativeError(exc))
             except Exception as exc:  # noqa: BLE001 - boundary reports errors without stopping callbacks/workers
+                release_locals(exc)
                 future.set_exception(exc)
 
     def _cancel_jobs(self):

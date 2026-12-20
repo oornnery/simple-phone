@@ -5,6 +5,7 @@
 - Did: the rest of phase 1 of RFC 0001. Cancellation: `_run()` shields the engine job and takes an `undo`, so a cancelled `dial`, `play`, `audio` or `account` leaves nothing native behind and a cancelled `hangup` still hangs up. Sync `Phone.play(loop=True)` returns a future. Return annotations on every public method. The settings table in `docs/api.md`, with `configure()` taking every setting a call reads at start. `THIRD_PARTY_NOTICES.md` in the wheels.
 - Did: `simple-phone devices` and `doctor` without a server bind any free SIP port; the command tests dial from 5089. Why: they failed whenever another phone on the machine held 5070.
 - Checked: `tests/test_api.py` 46 tests pass, among them `CancellationTest` (cancel at 0, 2, 20 and 200 ms into each action) and the tests that compare the docs' table with `Settings`; `tests/test_cli.py` 20 pass with another phone on 5070.
+- Bug: the Windows wheel job died with 0xC00000FD (stack overflow) → a native call destroyed after `libDestroy()`: PJLIB's assert calls `pj_thread_local_get(-1)`, which asserts again, without end. A test held the object, and so did any error raised inside the core, through its traceback → no native object leaves the engine thread, errors included → the engine clears the frames of an error before handing it over; `test_a_kept_error_does_not_keep_the_native_call`.
 - Left: G.722.1 is compiled into the wheels and Polycom licenses its patents under its own (royalty-free) agreement: the owner should decide whether to keep that codec.
 
 ## 2026-12-19
