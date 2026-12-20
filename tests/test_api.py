@@ -866,18 +866,20 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         async with self.phone.call(self.other.uri) as call:
             await call.send("wav", hiss, loop=True)
             await call.record(path, mix="stereo")  # already sending
+            started = time.monotonic()
             await asyncio.sleep(1)
             await call.mute()  # the far end hears nothing, nor does the file
             await asyncio.sleep(1)
             await call.mute(False)
             await call.record(None)
+            elapsed = time.monotonic() - started  # a slow machine takes longer
             mixed = self.folder / "both.wav"
             await call.record(mixed, mix="both")
             await asyncio.sleep(0.7)
             with self.assertRaises(ValueError):
                 await call.record(path, mix="left")
         (received, sent), seconds = self.channels(path)
-        self.assertAlmostEqual(seconds, 2, delta=0.4)
+        self.assertAlmostEqual(seconds, elapsed, delta=0.3)
         self.assertLess(max(received), 50)
         self.assertGreater(max(sent[2:8]), 300)
         self.assertLess(max(sent[13:18]), 50)

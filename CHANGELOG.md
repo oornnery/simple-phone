@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.28
+
+- 0.1.27 was tagged but not published: a test failed on the macOS runner. Its changes, below, ship in this version.
+- Tests of lost, repeated and late SIP messages over UDP (`tests/test_signalling.py`), and `scripts/stress.py`: 60 calls at once with a WAV, AMD and a two-way recording, run by CI.
+- `scripts/player_eof.cpp`: a minimal PJSUA2 program that shows the use after free of a deleted `AudioMediaPlayer`'s EOF callback, which simple-phone works around.
+- The `stt` and `tts` extras need Python 3.14 or older: onnxruntime has no wheels for 3.15 yet.
+
 ## 0.1.27
 
 - Two-way recording: `call.record(path, mix="both")` mixes the two sides and `mix="stereo"` keeps received audio on the left channel and sent on the right (16 kHz). `Settings.record_mix` and `--record-mix` do it from the start. The default still records only what arrives.
