@@ -6,19 +6,32 @@ import asyncio
 import contextlib
 import time
 import wave
+from collections.abc import AsyncIterator
 from dataclasses import replace
+from typing import TypeVar
 
 from .core.amd import by_words
 from .core.call import Call as Native
-from .events import CallEvents
+from .core.sip import SipMessage
+from .events import CallEvents, Event
 from .media import AudioFrame, Stream, rms, utterances
-from .models import Amd, CallEnded, CallFailed, PhoneError, Report, WaitTimeout
+from .models import (
+    Amd,
+    CallEnded,
+    CallFailed,
+    PhoneError,
+    Report,
+    Stats,
+    WaitTimeout,
+)
+
+E = TypeVar("E", bound=Event)  # wait_for(Call.Dtmf) returns a Call.Dtmf
 
 
 class Trace(list):
     """The SIP messages of a call, in order."""
 
-    def flow(self):
+    def flow(self) -> list[str]:
         """['INVITE', '100', '180', '200', 'ACK', 'BYE', '200']"""
         return [m.method if m.is_request else str(m.code) for m in self]
 
@@ -52,11 +65,11 @@ class Call(CallEvents):
     # -- what happened --
 
     @property
-    def trace(self):
+    def trace(self) -> Trace:
         return Trace(e.message for e in self.timeline if isinstance(e, self.Sip))
 
     @property
-    def history(self):
+    def history(self) -> list[SipMessage]:
         """Responses received to our INVITE: provisional ones, then the final."""
         return [
             m
@@ -65,12 +78,12 @@ class Call(CallEvents):
         ]
 
     @property
-    def response(self):
+    def response(self) -> SipMessage | None:
         """The final response to our INVITE (>= 200), once it arrived."""
-        return next((m for m in reversed(self.history) if m.code >= 200), None)
+        return next((m for m in reversed(self.history) if (m.code or 0) >= 200), None)
 
     @property
-    def text_received(self):
+    def text_received(self) -> str:
         """RTT received so far (Call.Text), with backspaces applied."""
         received = "".join(e.text for e in self.timeline if isinstance(e, self.Text))
         chars = []
@@ -82,11 +95,11 @@ class Call(CallEvents):
         return "".join(chars)
 
     @property
-    def dtmf_sent(self):
+    def dtmf_sent(self) -> str:
         return "".join(e.digits for e in self.timeline if isinstance(e, self.DtmfSent))
 
     @property
-    def dtmf_received(self):
+    def dtmf_received(self) -> str:
         return "".join(e.digit for e in self.timeline if isinstance(e, self.Dtmf))
 
     def _push(self, event):
@@ -105,16 +118,17 @@ class Call(CallEvents):
             self.report = event.report
         self._changed.set()
 
-    def emit(self, event):
+    def emit(self, event) -> None:
         """Add an event of your own (a CallEvent) to this call: it lands in
         the timeline, wait_for(), events() and the phone's handlers."""
         event = replace(event, phone=self.phone, call=self, ref=self.ref)
         self._push(event)
         self.phone._push(event)
 
-    async def _do(self, action, *args, live=True):
+    async def _do(self, action, *args, live=True, undo=None):
         """action(core call, *args) on the engine thread; Call arguments
-        become their core calls. live=False: no error if the call is over."""
+        become their core calls. live=False: no error if the call is over.
+        undo(core call, result) runs if the task is cancelled while waiting."""
         calls = self.phone._endpoint.calls
 
         def native(call):
@@ -129,10 +143,14 @@ class Call(CallEvents):
             values = [native(a) if isinstance(a, Call) else a for a in args]
             return action(native(self) if live else calls[self.ref], *values)
 
-        return await self.phone._run(run)
+        def revert(result):
+            if undo is not None and self.ref in calls:
+                undo(calls[self.ref], result)
+
+        return await self.phone._run(run, undo=revert)
 
     @property
-    def duration(self):
+    def duration(self) -> float:
         """Seconds connected so far; final once the call is over."""
         if self.report is not None:
             return self.report.connected_seconds
@@ -140,14 +158,14 @@ class Call(CallEvents):
 
     # -- actions --
 
-    async def answer(self, code=200, **media):
+    async def answer(self, code=200, **media) -> None:
         """Answer (1xx keeps it ringing, e.g. 183). `media`: media, wav,
         speaker, record for this call only, e.g. answer(media="echo")."""
         if media:
             await self._do(Native.configure, media)
         await self._do(Native.accept, code)
 
-    async def reject(self, code=486):
+    async def reject(self, code=486) -> None:
         await self._do(Native.reject, code)
 
     async def hangup(self, timeout=10) -> Report:
@@ -160,62 +178,62 @@ class Call(CallEvents):
                     raise  # not just a race with the far end hanging up
         return await self.ended(timeout)
 
-    async def dtmf(self, digits, method="rfc4733"):
+    async def dtmf(self, digits, method="rfc4733") -> None:
         """Send DTMF: rfc4733 (RTP events), info (SIP INFO) or inband (tones
         in the audio itself)."""
         await self._do(Native.send_dtmf, digits, method)
 
-    async def hold(self, timeout=None):
+    async def hold(self, timeout=None) -> CallEvents.MediaChanged:
         """Put the far end on hold. Returns the Call.MediaChanged that
         confirms it, once the re-INVITE is answered."""
         return await self._then(
             Native.hold, (), self.MediaChanged, lambda e: e.held, timeout
         )
 
-    async def unhold(self, timeout=None):
+    async def unhold(self, timeout=None) -> CallEvents.MediaChanged:
         return await self._then(
             Native.unhold, (), self.MediaChanged, lambda e: not e.held, timeout
         )
 
-    async def transfer(self, target):
+    async def transfer(self, target) -> None:
         """Blind transfer (REFER); progress arrives as Call.TransferStatus."""
         await self._do(Native.transfer, target)
 
-    async def attended_transfer(self, other):
+    async def attended_transfer(self, other) -> None:
         """Transfer the far end of this call to the far end of `other`
         (REFER with Replaces); progress arrives as Call.TransferStatus.
         `other` ends when replaced; hang this call up after success."""
         await self._do(Native.transfer_to, other)
 
-    async def conference(self, other, enabled=True):
+    async def conference(self, other, enabled=True) -> None:
         """Mix this call's audio with `other` (both far ends hear each other)."""
         await self._do(Native.conference, other, enabled)
 
-    async def send_text(self, text):
+    async def send_text(self, text) -> None:
         """RTT (RFC 4103): send `text` as typed ("\b" erases). Needs
         Settings(text=True) on both sides; arrives there as Call.Text."""
         await self._do(Native.send_text, text)
 
-    async def dump(self, media=True):
+    async def dump(self, media=True) -> str:
         """PJSUA's text dump of the call: dialog, SDP and per-stream media."""
         return await self._do(Native.describe, media)
 
-    async def mute(self, enabled=True):
+    async def mute(self, enabled=True) -> None:
         await self._do(Native.mute, enabled)
 
-    async def gain(self, microphone=1.0, speaker=1.0):
+    async def gain(self, microphone=1.0, speaker=1.0) -> None:
         await self._do(Native.gain, microphone, speaker)
 
-    async def record(self, path=None):
+    async def record(self, path=None) -> None:
         """Record received audio to `path`; None stops."""
         await self._do(Native.set_recording, str(path) if path else None)
 
-    async def play(self, path):
+    async def play(self, path) -> None:
         """Send a WAV to the other side (mixed with the call's media) and
         return when it has played, or when the call ends."""
         with wave.open(str(path), "rb") as audio:
             seconds = audio.getnframes() / audio.getframerate()
-        token = await self._do(Native.play, str(path))
+        token = await self._do(Native.play, str(path), undo=Native.stop_play)
         try:
             await self.ended(timeout=seconds + 0.2)  # returns early on hangup
         except WaitTimeout:
@@ -229,13 +247,13 @@ class Call(CallEvents):
 
     # -- media --
 
-    async def send(self, media, wav=None, *, loop=False):
+    async def send(self, media, wav=None, *, loop=False) -> None:
         """Change what the call transmits: "silent", "echo", "mic", or
         "wav" with a file, e.g. send("wav", "notice.wav", loop=True).
         Streams, play() and say() mix on top of it."""
         await self._do(Native.set_source, media, str(wav) if wav else None, loop)
 
-    async def speaker(self, enabled=True):
+    async def speaker(self, enabled=True) -> None:
         """Play received audio on the sound card (or stop)."""
         await self._do(Native.set_speaker, enabled)
 
@@ -247,7 +265,7 @@ class Call(CallEvents):
             self._streams[rate] = Stream(port)
         return self._streams[rate]
 
-    async def say(self, text, *, tts=None, interrupt=False):
+    async def say(self, text, *, tts=None, interrupt=False) -> bool:
         """Speak `text` (TTS, sentence by sentence as it is synthesized).
         With interrupt=True, stop as soon as the other side starts talking.
         Returns True if everything was said."""
@@ -284,7 +302,7 @@ class Call(CallEvents):
             if voiced >= min_ms:
                 return
 
-    async def listen(self, timeout=10, *, stt=None, **segmenter_options):
+    async def listen(self, timeout=10, *, stt=None, **segmenter_options) -> str:
         """The next thing the other side says, transcribed ("" if nothing
         within `timeout`)."""
         stt = stt or self.phone.stt
@@ -299,7 +317,7 @@ class Call(CallEvents):
             pass
         return ""
 
-    async def gather(self, length=None, *, timeout=5, finish_on="#"):
+    async def gather(self, length=None, *, timeout=5, finish_on="#") -> str:
         """DTMF digits received from now on: until `length` digits, the
         `finish_on` key (not included) or `timeout` seconds in total."""
         digits = ""
@@ -317,7 +335,7 @@ class Call(CallEvents):
 
     async def request(
         self, method, body="", *, headers=None, content_type="", timeout=None
-    ):
+    ) -> CallEvents.Transaction:
         """In-dialog request (INFO, MESSAGE...). Returns its final
         Call.Transaction (method, code, reason)."""
         lines = tuple(f"{k}: {v}" for k, v in (headers or {}).items())
@@ -335,11 +353,11 @@ class Call(CallEvents):
             index,
         )
 
-    async def message(self, text, content_type="text/plain"):
+    async def message(self, text, content_type="text/plain") -> CallEvents.Transaction:
         """MESSAGE inside the call."""
         return await self.request("MESSAGE", text, content_type=content_type)
 
-    async def update(self):
+    async def update(self) -> None:
         """UPDATE: refresh the session without a re-INVITE."""
         await self._do(Native.refresh)
 
@@ -355,8 +373,8 @@ class Call(CallEvents):
         )
 
     async def wait_for(
-        self, event_type, predicate=None, *, timeout=10, fail_on_end=True
-    ):
+        self, event_type: type[E], predicate=None, *, timeout=10, fail_on_end=True
+    ) -> E:
         """The next `event_type` event (after the previous match of that type)
         for which predicate(event) is true. Raises CallFailed if the call
         ends first, WaitTimeout on timeout.
@@ -399,7 +417,7 @@ class Call(CallEvents):
             raise CallFailed(event.code, event.reason, event_type.__name__)
         return False
 
-    async def answered(self, timeout=None):
+    async def answered(self, timeout=None) -> None:
         """Wait for 200 OK + ACK. Raises CallFailed with the SIP code."""
         await self.wait_for(self.Answered, timeout=timeout or self.phone.timeouts.setup)
 
@@ -410,7 +428,7 @@ class Call(CallEvents):
         assert self.report is not None
         return self.report
 
-    async def amd(self, timeout=10, settle=0.0, *, transcribe=0.0, **limits):
+    async def amd(self, timeout=10, settle=0.0, *, transcribe=0.0, **limits) -> Amd:
         """Who answered (Amd: human, machine, voicemail, sit, ivr...). With
         `settle`, keep listening that long for a beep, a SIT or a voice
         after "silence" that would change the result. `limits` are Settings'
@@ -469,7 +487,7 @@ class Call(CallEvents):
 
     # -- live streams --
 
-    async def events(self, *types):
+    async def events(self, *types: type[E]) -> AsyncIterator[E]:
         """New events of this call (of `types`, or all) until it ends."""
         index = len(self.timeline)
         while True:
@@ -483,17 +501,17 @@ class Call(CallEvents):
             self._changed.clear()
             await self._changed.wait()
 
-    async def levels(self):
+    async def levels(self) -> dict[str, int]:
         """Audio level now, 0 to 100: {"rx": from the far end, "tx": sent to it}.
         Poll it for a VU meter."""
         return await self._do(Native.levels)
 
-    async def stats(self):
+    async def stats(self) -> AsyncIterator[Stats]:
         """Live RTP statistics, every stats_interval, until the call ends."""
         async for event in self.events(self.Stats):
             yield event.stats
 
-    async def audio(self):
+    async def audio(self) -> AsyncIterator[AudioFrame]:
         """Received audio while the call lasts: 20 ms AudioFrames (16-bit
         little-endian mono PCM at AUDIO_RATE). Ends when the call ends."""
         if self.state == "DISCONNECTED":
@@ -508,7 +526,7 @@ class Call(CallEvents):
                 pass  # the loop is closed
 
         self._audio_queues.add(queue)
-        token = await self._do(Native.add_tap, consumer)
+        token = await self._do(Native.add_tap, consumer, undo=Native.remove_tap)
         try:
             while (pcm := await queue.get()) is not None:
                 yield AudioFrame(pcm, self.AUDIO_RATE)

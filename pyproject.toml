@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = ["rich>=14"]
 # PJSIP is GPL-2.0-or-later, and it is linked into this package.
 license = "GPL-2.0-or-later"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 classifiers = [
     "Operating System :: POSIX :: Linux",
     "Operating System :: Microsoft :: Windows",

@@ -1,6 +1,9 @@
 import asyncio
 import contextlib
+import dataclasses
 import errno
+import inspect
+import re
 import socket
 import sys
 import tempfile
@@ -9,6 +12,7 @@ import unittest
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import simple_phone
 from simple_phone import (
     AsyncPhone,
     AuthFailed,
@@ -28,8 +32,11 @@ from simple_phone import (
     WaitTimeout,
 )
 from simple_phone.core.call import Call as Native
-from simple_phone.core.config import MAX_ACCOUNTS, MAX_CALLS
+from simple_phone.core.config import MAX_ACCOUNTS, MAX_CALLS, NEXT_CALL
+from simple_phone.core.profiles import ENDPOINT_FIELDS
 from simple_phone.media import noise, save_wav, silence
+
+API_DOC = Path(__file__).parents[1] / "docs/api.md"
 
 
 def local(user, account_id, rtp_port, port=5090):
@@ -604,6 +611,37 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(AttributeError):
             found.tls = True  # a snapshot: frozen
 
+    def test_every_public_method_says_what_it_returns(self):
+        missing = []
+        public = [getattr(simple_phone, name) for name in simple_phone.__all__]
+        for name, cls in ((c.__name__, c) for c in public if inspect.isclass(c)):
+            for attribute, value in vars(cls).items():
+                value = getattr(value, "fget", None) or getattr(
+                    value, "__func__", value
+                )
+                if (
+                    inspect.isfunction(value)
+                    and not attribute.startswith("_")
+                    and "return" not in value.__annotations__
+                ):
+                    missing.append(f"{name}.{attribute}")
+        self.assertEqual(missing, [])
+
+    @unittest.skipUnless(API_DOC.is_file(), "the docs are not in a wheel test")
+    def test_docs_say_when_each_setting_takes_effect(self):
+        section = API_DOC.read_text(encoding="utf-8")
+        section = section.split("### When a setting takes effect", 1)[1]
+        rows = [
+            set(re.findall(r"`([a-z_0-9]+)`", row.split("|")[2]))
+            for row in section.split("\n## ", 1)[0].splitlines()
+            if row.startswith("|") and "`" in row
+        ]
+        every = {field.name for field in dataclasses.fields(Settings)}
+        self.assertEqual(set().union(*rows), every)
+        self.assertEqual(set().union(*rows[:-2]), NEXT_CALL)  # call and next call
+        devices = {"capture_device", "playback_device"}  # shared, yet per call
+        self.assertEqual(rows[-1], ENDPOINT_FIELDS - devices)  # the phone's
+
     async def test_errors_say_their_kind_and_the_native_cause(self):
         taken = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         taken.bind(("0.0.0.0", 5093))  # noqa: S104 - where PJSIP binds too
@@ -664,6 +702,92 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
             async with phone.call(again.uri) as second:  # the phone still works
                 self.assertEqual(second.state, "CONFIRMED")
             self.assertEqual(phone.errors, [])
+
+
+class CancellationTest(unittest.IsolatedAsyncioTestCase):
+    """Cancelling the task inside an action leaves no call, no player and no
+    slot behind; the action already sent to PJSIP still runs."""
+
+    async def asyncSetUp(self):
+        self.phone = AsyncPhone(local("1001", "a", 46000), limits=Limits(max_calls=8))
+        await self.phone.__aenter__()
+        self.addAsyncCleanup(self.phone.close)
+        self.other = await self.phone.account(user="1002")
+
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            with contextlib.suppress(PhoneError):  # the caller may be gone already
+                await event.call.answer(media="echo")
+
+        self.wav = Path(tempfile.mkdtemp()) / "noise.wav"
+        save_wav(self.wav, noise(2))
+
+    async def cancelled(self, action, after):
+        """Cancel action() `after` seconds in; its result if it had finished."""
+        task = asyncio.create_task(action())
+        await asyncio.sleep(after)
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            return await task
+
+    async def native(self, function):
+        endpoint = self.phone._endpoint
+        return await self.phone._run(lambda: function(endpoint))
+
+    async def idle(self):
+        async with asyncio.timeout(5):
+            while self.phone._hub.calls or await self.native(lambda e: len(e.calls)):
+                await asyncio.sleep(0.02)
+
+    async def test_dial_and_call(self):
+        async def scope():
+            async with self.phone.call(self.other.uri):
+                await asyncio.sleep(10)
+
+        for after in (0, 0.002, 0.02, 0.2):
+            for action in (lambda: self.phone.dial(self.other.uri), scope):
+                call = await self.cancelled(action, after)
+                if call is not None:  # dial() had returned: the call is ours
+                    await call.hangup()
+                await self.idle()
+                self.assertEqual(self.phone._hub.outgoing(), 0)
+        async with self.phone.call(self.other.uri) as call:  # still works
+            self.assertEqual(call.state, "CONFIRMED")
+        self.assertEqual(self.phone.errors, [])
+
+    async def test_play_audio_and_hangup(self):
+        async def listen(call):
+            async for _ in call.audio():
+                pass
+
+        for after in (0, 0.002, 0.02, 0.2):
+            call = await self.phone.dial(self.other.uri)
+            await call.answered(timeout=5)
+            await self.cancelled(lambda: call.play(self.wav), after)  # noqa: B023
+            await self.cancelled(lambda: listen(call), after)  # noqa: B023
+            ref = call.ref
+
+            def extras(endpoint):
+                native = endpoint.calls[ref]  # noqa: B023
+                return len(native.plays) + len(native.taps)
+
+            async with asyncio.timeout(5):
+                while await self.native(extras):
+                    await asyncio.sleep(0.02)
+            await self.cancelled(call.hangup, after)  # still hangs up
+            await call.ended(timeout=5)
+            await self.idle()
+
+    async def test_answer(self):
+        quiet = await self.phone.account(user="1003")  # nothing answers for it
+        for after in (0, 0.002, 0.05):
+            call = await self.phone.dial(quiet.uri)
+            incoming = await quiet.incoming(timeout=5)
+            await self.cancelled(incoming.answer, after)
+            await asyncio.sleep(0.2)
+            self.assertIn(incoming.state, ("EARLY", "INCOMING", "CONFIRMED"))
+            await call.hangup()  # answered or still ringing: it ends cleanly
+            await self.idle()
 
 
 class SyncPhoneTest(unittest.TestCase):

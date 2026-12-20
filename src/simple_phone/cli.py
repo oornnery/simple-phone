@@ -62,7 +62,6 @@ from .version import PJSIP_VERSION, __version__
 console = Console(highlight=False)
 SETTINGS = {f.name for f in dataclasses.fields(Settings)}
 STATE_STYLE = {"CONFIRMED": "green", "DISCONNECTED": "red", "EARLY": "yellow"}
-# devices, and doctor without a server: the endpoint alone, no network
 # Settings.amd_<name> and its default, for the amd command's --amd-* options
 AMD_DEFAULTS = {
     f.name.removeprefix("amd_"): f.default
@@ -70,7 +69,11 @@ AMD_DEFAULTS = {
     if f.name.removeprefix("amd_") in AMD_LIMITS
 }
 GENERATED = ("tone", "noise")  # --media values the command makes itself
-LOCAL = Settings(server="127.0.0.1", user="local", register=False, log_level=1)
+# devices, and doctor without a server: the endpoint alone, no network, on
+# any free port (another phone may hold the default one)
+LOCAL = Settings(
+    server="127.0.0.1", user="local", register=False, log_level=1, local_port=0
+)
 
 # -- arguments --
 

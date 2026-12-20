@@ -60,6 +60,20 @@ As configurações mais usadas:
 
 `Limits(max_calls=4, calls_per_second=None)` dita o ritmo das chamadas feitas: `dial()` espera uma vaga e levanta `PoolTimeout` depois de `Timeouts.pool` segundos. `Timeouts(register=30, setup=30, pool=30, request=10)` define as esperas padrão.
 
+### Quando uma configuração passa a valer
+
+Alterar `phone.settings` na mão não muda nada. Cada configuração é lida em um de quatro momentos:
+
+| Quando | Configurações | Como mudar |
+|---|---|---|
+| Durante a chamada | `media`, `wav`, `wav_loop` | `await call.send(media, wav, loop=...)` |
+| | `speaker` | `await call.speaker(True)` |
+| | `record` | `await call.record(path)` |
+| | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | `await call.amd(amd_greeting_ms=...)`, para as decisões que ainda faltam |
+| A partir da próxima chamada | As de cima, mais `amd`, `capture_device`, `playback_device`, `text`, `follow_redirects`, `accept_transfers` | `await phone.configure(media="echo", ...)`, para aquela conta. Uma chamada tocando também aceita `media`, `wav`, `speaker` e `record` em `call.answer(...)` |
+| Quando a conta abre | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `local_port`, `rtp_port`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi` | `await account.close()` e depois `await phone.account(...)` com os valores novos. As chamadas dela terminam; as outras contas continuam. Para a primeira conta, reabra o telefone. `register()` e `unregister()` funcionam a qualquer momento |
+| Quando o telefone abre | `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `stun_servers`, `qos`, `codec`, `ec_tail`, `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, `rx_drop_pct`, `tx_drop_pct`, `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms`, `compact_headers`, `user_agent`, `log_level`, `stats_interval`, `max_calls` | Saia do bloco `async with` e abra o telefone de novo: todas as chamadas e contas terminam. Elas pertencem ao processo, então todas as contas usam os valores do primeiro telefone, e uma conta que peça outro valor é recusada |
+
 ## Chamadas
 
 ```python
@@ -198,6 +212,9 @@ await phone.play("tecla.wav")  # no alto-falante deste telefone, sem chamada
 toque = asyncio.create_task(phone.play("toque.wav", loop=True))
 toque.cancel()  # um loop toca até a tarefa ser cancelada
 
+toque = Phone(...).play("toque.wav", loop=True)  # síncrono: volta na hora, um future
+toque.cancel()  # para o som; sem thread sua
+
 async for frame in call.audio():  # áudio recebido: 20 ms, 8 kHz, 16 bits mono
     ...
 stream = await call.stream(rate=16000)  # áudio gerado em Python
@@ -276,6 +293,19 @@ Todo erro da biblioteca é um `PhoneError`. Capture a subclasse, ou compare `err
 | `PhoneError` | `error` | Qualquer outro; leia `native` |
 
 Configurações erradas levantam `ValueError` antes de qualquer coisa começar.
+
+### Cancelamento
+
+Cancelar a tarefa que espera (`task.cancel()`, `asyncio.timeout()`, Ctrl+C) é seguro em qualquer ponto. Isso interrompe a espera, não o PJSIP: o que já foi enviado a ele ainda roda, e o que ele começou é desfeito.
+
+| Cancelado dentro de | O que sobra |
+|---|---|
+| `phone.dial()`, `phone.call()` | Nenhuma chamada: a que estava sendo discada é desligada e a vaga de `Limits` fica livre. Se `dial()` já tinha retornado, a chamada é sua para desligar |
+| `call.answer()` | A chamada, atendida ou ainda tocando: leia `call.state` |
+| `call.play()`, `phone.play()` | O som para e o player é liberado |
+| `call.hangup()` | A chamada termina mesmo assim; só a espera pelo relatório para |
+| `call.audio()`, `call.events()`, `phone.events()` | O stream é fechado |
+| `phone.account()` | Nenhuma conta: ela é fechada de novo, com a porta SIP |
 
 ## PJSUA2 direto
 

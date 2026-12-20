@@ -21,6 +21,8 @@ for name in ("FORCE_COLOR", "TTY_COMPATIBLE"):  # the commands run as subprocess
     os.environ.pop(name, None)
 
 LOCAL = ["--server", "127.0.0.1", "--no-register"]
+# Not the default 5070: another phone on this machine may hold it.
+PORT = ["--local-port", "5089"]
 
 
 class ArgumentsTest(unittest.TestCase):
@@ -169,7 +171,7 @@ class CommandsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             report = Path(folder) / "call.json"
             status = cli.main(
-                ["call", "sip:1002@127.0.0.1:5093", *LOCAL, "--user", "1001",
+                ["call", "sip:1002@127.0.0.1:5093", *LOCAL, *PORT, "--user", "1001",
                  "--duration", "2", "--dtmf", "7", "--dtmf-delay", "0.5",
                  "--json", str(report)]
             )  # fmt: skip
@@ -193,7 +195,7 @@ class CommandsTest(unittest.TestCase):
             # --dtmf-delay (2 s by default) is past --duration: no DTMF, but
             # the call still lasts --duration instead of hanging up at once.
             status = cli.main(
-                ["call", "127.0.0.1:5099", "--duration", "1", "--dtmf", "1"]
+                ["call", "127.0.0.1:5099", *PORT, "--duration", "1", "--dtmf", "1"]
             )
         self.assertEqual(status, 0, output.getvalue())
         self.assertIn("--dtmf not sent", output.getvalue())
@@ -211,7 +213,7 @@ class CommandsTest(unittest.TestCase):
         time.sleep(1.5)  # its endpoint starts
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            status = cli.main(["call", "127.0.0.1:5102", "--media", "noise",
+            status = cli.main(["call", "127.0.0.1:5102", *PORT, "--media", "noise",
                                "--media-delay", "1", "--duration", "2"])  # fmt: skip
         self.assertEqual(status, 0, output.getvalue())
         self.assertIn("Media → noise", output.getvalue())
@@ -230,7 +232,11 @@ class CommandsTest(unittest.TestCase):
         for command in (["options"], ["message"]):
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                args = [*command, "127.0.0.1:5094"]  # like curl: the target alone
+                args = [
+                    *command,
+                    "127.0.0.1:5094",
+                    *PORT,
+                ]  # like curl: the target alone
                 if command == ["message"]:
                     args.append("hello")
                 status = cli.main([*args, "--header", "X-Test: 1"])
@@ -242,7 +248,7 @@ class CommandsTest(unittest.TestCase):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             status = cli.main(
-                ["call", "1", *LOCAL, "--user", "1001", "--codec", "nope"]
+                ["call", "1", *LOCAL, *PORT, "--user", "1001", "--codec", "nope"]
             )
         self.assertEqual(status, 1)
         self.assertIn("error: Codec unavailable", output.getvalue())
@@ -259,14 +265,16 @@ ctl.hw { @args [ CARD ] @args.CARD { type string } type hw card $CARD }
 
 PLAY_ON_SPEAKER = """
 import asyncio, contextlib, tempfile, time
-from simple_phone import AsyncPhone
+from simple_phone import AsyncPhone, Phone
 from simple_phone.media import noise, save_wav
 
+PATH = tempfile.mktemp(suffix=".wav")
+save_wav(PATH, noise(0.5))
+SETTINGS = dict(server="127.0.0.1", user="1001", register=False, log_level=0)
+
 async def main():
-    path = tempfile.mktemp(suffix=".wav")
-    save_wav(path, noise(0.5))
-    settings = dict(server="127.0.0.1", user="1001", register=False, log_level=0)
-    async with AsyncPhone(local_port=5097, rtp_port=42000, **settings) as phone:
+    path = PATH
+    async with AsyncPhone(local_port=5097, rtp_port=42000, **SETTINGS) as phone:
         started = time.monotonic()
         await phone.play(path)  # returns once played
         assert 0.4 < time.monotonic() - started < 3
@@ -277,9 +285,29 @@ async def main():
         with contextlib.suppress(asyncio.CancelledError):
             await ring
         endpoint = phone._endpoint
+        for after in (0, 0.002, 0.05):  # cancelled while it starts: no player left
+            for loop in (False, True):
+                task = asyncio.create_task(phone.play(path, loop=loop))
+                await asyncio.sleep(after)
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        await asyncio.sleep(0.2)
+        assert await phone._run(lambda: len(endpoint.local_players)) == 0
         assert await phone._run(lambda: endpoint.audio[0]) is False  # card closed
 
 asyncio.run(main())
+
+with Phone(local_port=5097, rtp_port=42000, **SETTINGS) as phone:  # no await
+    started = time.monotonic()
+    ring = phone.play(PATH, loop=True)  # returns at once
+    assert time.monotonic() - started < 1
+    time.sleep(1)
+    assert not ring.done()
+    ring.cancel()  # stops it, with no thread of our own
+    time.sleep(0.3)
+    assert phone._run(lambda: len(phone._endpoint.local_players)) == 0
+    phone.play(PATH)  # once: blocks until played
 """
 
 
@@ -330,7 +358,7 @@ class SoundCardTest(unittest.TestCase):
                      "--duration", "3", "--timeout", "20", wait=False)  # fmt: skip
         time.sleep(1.5)  # its endpoint starts
         status, output = self.run_cli(
-            "call", "sip:1002@127.0.0.1:5095", *LOCAL, "--user", "1001",
+            "call", "sip:1002@127.0.0.1:5095", *LOCAL, *PORT, "--user", "1001",
             "--media", "mic", "--speaker", "--set", "capture_device=1",
             "--set", "playback_device=1", "--duration", "2",
         )  # fmt: skip
@@ -338,7 +366,7 @@ class SoundCardTest(unittest.TestCase):
 
     def test_an_unknown_device_is_an_error(self):
         status, output = self.run_cli(
-            "call", "1", *LOCAL, "--user", "1001", "--media", "mic",
+            "call", "1", *LOCAL, *PORT, "--user", "1001", "--media", "mic",
             "--set", "capture_device=99",
         )  # fmt: skip
         self.assertEqual(status, 1)

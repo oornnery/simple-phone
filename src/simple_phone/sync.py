@@ -1,8 +1,11 @@
 """Phone: AsyncPhone without await, run on its own event loop thread."""
 
+from __future__ import annotations
+
 import asyncio
 import inspect
 import threading
+from functools import partial
 
 from .call import Call
 from .events import PhoneEvents
@@ -20,7 +23,7 @@ class Phone(PhoneEvents):
         self._start(AsyncPhone, *args, **kwargs)
 
     @classmethod
-    def from_profile(cls, path, **kwargs):
+    def from_profile(cls, path, **kwargs) -> Phone:
         phone = cls.__new__(cls)
         phone._start(AsyncPhone.from_profile, path, **kwargs)
         return phone
@@ -52,7 +55,7 @@ class Phone(PhoneEvents):
             self._thread.join(5)
 
     def __getattr__(self, name):
-        return _sync(getattr(self._async, name), self._portal)
+        return _attribute(self._async, name, self._portal)
 
     def __repr__(self):
         return f"<Phone {self._async.uri}>"
@@ -65,7 +68,7 @@ class _SyncProxy:
         self._target, self._portal = target, portal
 
     def __getattr__(self, name):
-        return _sync(getattr(self._target, name), self._portal)
+        return _attribute(self._target, name, self._portal)
 
     def __repr__(self):
         return repr(self._target)
@@ -80,6 +83,26 @@ class _SyncContext:
 
     def __exit__(self, *exc):
         return self._portal(self._manager.__aexit__(*exc))
+
+
+def _attribute(target, name, portal):
+    if name == "play" and isinstance(target, AsyncPhone):
+        return partial(_play, target, portal)
+    return _sync(getattr(target, name), portal)
+
+
+def _play(phone, portal, path, loop=False):
+    """phone.play(). With loop=True it would never return: it comes back at
+    once as a future, and its cancel() stops the sound."""
+    if not loop:
+        return portal(phone.play(path))
+
+    async def running_loop():
+        return asyncio.get_running_loop()
+
+    return asyncio.run_coroutine_threadsafe(
+        phone.play(path, loop=True), portal(running_loop())
+    )
 
 
 def _sync(value, portal):

@@ -20,6 +20,14 @@ CHOICES = {
     "session_timer": SESSION_TIMER,
     "hold_type": ("rfc3264", "rfc2543"),
 }
+# What a call reads when it starts: phone.configure() changes these for the
+# next call. The rest is fixed when the account or the endpoint opens.
+NEXT_CALL = {
+    "media", "wav", "wav_loop", "speaker", "record", "capture_device",
+    "playback_device", "follow_redirects", "accept_transfers", "text", "amd",
+    "amd_initial_silence_ms", "amd_greeting_ms", "amd_after_greeting_silence_ms",
+    "amd_total_ms", "amd_voice_rms", "amd_max_words",
+}  # fmt: skip
 RANGES = {  # rtp_port: room for the 100 RTP ports above it
     "max_calls": (1, MAX_CALLS),
     "port": (1, 65535),
@@ -149,7 +157,7 @@ class Config:
         if not math.isfinite(self.stats_interval) or self.stats_interval <= 0:
             raise ValueError("stats_interval must be positive and finite")
 
-    def uri(self, target):
+    def uri(self, target) -> str:
         """'1002' becomes sip:1002@domain, '1002@host' sip:1002@host; a
         sip: URI is kept as is."""
         if target.startswith(("sip:", "sips:")):

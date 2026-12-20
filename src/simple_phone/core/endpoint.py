@@ -18,7 +18,13 @@ from ..events import PhoneEvents as P
 from ..models import Report
 from .account import Account
 from .call import Call, add_headers, drop_player
-from .config import MAX_ACCOUNTS, MEDIA_PORTS_PER_CALL, PRACK, SESSION_TIMER
+from .config import (
+    MAX_ACCOUNTS,
+    MEDIA_PORTS_PER_CALL,
+    NEXT_CALL,
+    PRACK,
+    SESSION_TIMER,
+)
 from .profiles import ENDPOINT_FIELDS
 from .sip import dialog_state, parse_trace
 
@@ -372,17 +378,10 @@ class Endpoint:
         self.setup_audio()  # back to the null device when nothing needs it
 
     def configure(self, changes, account_id=None):
-        allowed = {
-            "media",
-            "wav",
-            "speaker",
-            "record",
-            "capture_device",
-            "playback_device",
-            "amd",
-        }
-        if set(changes) - allowed:
-            raise ValueError("Only media/device settings can change at runtime")
+        if set(changes) - NEXT_CALL:
+            raise ValueError(
+                f"Only these change without reopening: {', '.join(sorted(NEXT_CALL))}"
+            )
         config = self.accounts[account_id].config if account_id else self.config
         updated = replace(config, **changes)
         for key in changes:
@@ -601,6 +600,12 @@ class Endpoint:
         finally:
             self.dialing = None
         return destination
+
+    def end_call(self, ref):
+        """Hang up the call `ref` if it is still there (a cancelled dial)."""
+        call = self.calls.get(ref)
+        if call is not None and not call.ended_at:
+            call.end()
 
     def verified_uri(self, uri):
         if self.lib.utilVerifySipUri(uri) != 0:

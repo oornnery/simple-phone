@@ -226,7 +226,7 @@ class Amd:
     leading_silence_ms: int | None = None  # quiet before the first voice
 
     @classmethod
-    def parse(cls, data):
+    def parse(cls, data) -> Amd:
         return cls(
             data["result"],
             data["reason"],
@@ -251,7 +251,7 @@ class Stats:
     raw: dict
 
     @classmethod
-    def parse(cls, streams):
+    def parse(cls, streams) -> Stats | None:
         if not streams:
             return None
         s = max(streams, key=lambda s: (s["generation"], s["media_index"]))
@@ -284,11 +284,11 @@ class Report:
     raw: dict
 
     @property
-    def mos(self):
+    def mos(self) -> float | None:
         return self.stats.mos if self.stats else None
 
     @classmethod
-    def parse(cls, report):
+    def parse(cls, report) -> Report:
         return cls(
             answered=report.get("answered", False),
             code=report.get("last_sip_code"),

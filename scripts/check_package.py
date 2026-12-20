@@ -69,6 +69,9 @@ def check_wheel(path, version):
             raise ValueError(
                 f"{path}: generated source/cache files included: {forbidden}"
             )
+        for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            if not any(n.endswith(f".dist-info/licenses/{notice}") for n in names):
+                raise ValueError(f"{path}: {notice} missing")
         metadata_path = next(n for n in names if n.endswith(".dist-info/METADATA"))
         metadata = Parser().parsestr(archive.read(metadata_path).decode())
         if metadata["Name"] != "simple-phone" or metadata["Version"] != version:

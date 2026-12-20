@@ -6,6 +6,13 @@
 - Structured errors. `PhoneError` has a stable `kind` and `native` (the PJSIP status, title and reason). New subclasses: `TransportError`, `PortInUse`, `CapacityError`, `MediaError`, `DeviceError`, `AuthFailed` (a `RegistrationFailed` for 401, 403 and 407) and `CallEnded`. The old classes and messages are unchanged, so `except PhoneError` code keeps working.
 - `await account.close()` on a phone from `phone.account()` removes that account alone: its calls end, it unregisters and its SIP port is free again. It used to do nothing until the first phone closed.
 - An action on a finished call raises `CallEnded` (a `PhoneError`) instead of a bare `PhoneError`.
+- Cancelling is defined and tested: cancelling the task inside `dial`, `call`, `answer`, `play`, `hangup` or `account` leaves no call, player, slot or account behind. A cancelled `dial()` used to leave its call ringing, and a cancelled `hangup()` could leave the call up. What was already sent to PJSIP now always runs, and what it started is undone.
+- The synchronous `Phone.play(path, loop=True)` returns at once with a future; `cancel()` on it stops the sound. It used to block for ever.
+- `phone.configure()` also takes `wav_loop`, `text`, `follow_redirects`, `accept_transfers` and the `amd_*` limits, and `phone.settings` follows what it changed. `docs/api.md` says when each setting takes effect: during a call, from the next call, when the account opens or when the phone opens.
+- `phone.account()` that fails to register (or is cancelled) leaves no account behind, so the same `account_id` can be tried again.
+- Every public method has a return annotation. `call.wait_for(Call.Dtmf)` is typed as returning a `Call.Dtmf`, and `call.events(Call.Sip)` as yielding `Call.Sip`.
+- The wheels ship `THIRD_PARTY_NOTICES.md` with the licenses of the code compiled into them (PJSIP, Speex, GSM, iLBC, G.722.1, libresample, libSRTP, WebRTC).
+- `simple-phone devices` and `simple-phone doctor` without a server use any free SIP port: they failed when another phone held 5070.
 
 ## 0.1.25
 

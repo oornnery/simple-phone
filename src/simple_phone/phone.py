@@ -21,11 +21,12 @@ import logging
 import os
 import sys
 import wave
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import replace
 from itertools import count
 from uuid import uuid4
 
-from .call import Call
+from .call import Call, E
 from .core.config import MAX_CALLS
 from .core.engine import Engine
 from .core.profiles import derive_account, load_account, load_profile
@@ -90,7 +91,7 @@ class AsyncPhone(PhoneEvents):
         self._reg_changed = asyncio.Event()
 
     @classmethod
-    def from_profile(cls, path, **kwargs):
+    def from_profile(cls, path, **kwargs) -> AsyncPhone:
         """A JSON or TOML profile (see examples/accounts). The password comes from the
         variable named by its password_env (default SIP_PASSWORD)."""
         values = load_profile(path)
@@ -99,11 +100,11 @@ class AsyncPhone(PhoneEvents):
         return cls(Settings(**values), **kwargs)
 
     @property
-    def account_id(self):
+    def account_id(self) -> str:
         return self.settings.account_id
 
     @property
-    def uri(self):
+    def uri(self) -> str:
         """Where to dial this account (with the port when not registered)."""
         s = self.settings
         port = f":{s.local_port}" if not s.register and s.local_port else ""
@@ -136,7 +137,7 @@ class AsyncPhone(PhoneEvents):
     async def __aexit__(self, *exc):
         await self.close()
 
-    async def close(self):
+    async def close(self) -> None:
         """The phone that opened PJSIP: hang up, unregister and stop it, with
         every account. An account from phone.account(): end its calls,
         unregister and free its SIP port; the other accounts go on."""
@@ -195,10 +196,14 @@ class AsyncPhone(PhoneEvents):
             raise PhoneError(f"Duplicate account_id: {other.account_id}")
         other._hub, other._owner = hub, False
         hub.phones[other.account_id] = other
-        await other._run(
-            hub.engine.endpoint.open_account, other.password, other.settings
-        )
-        await other._ready()
+        try:
+            await other._run(
+                hub.engine.endpoint.open_account, other.password, other.settings
+            )
+            await other._ready()
+        except BaseException:  # cancelled, or not registered: no account left
+            await other.close()
+            raise
         return other
 
     def _require(self):
@@ -214,17 +219,28 @@ class AsyncPhone(PhoneEvents):
             raise PhoneError("The PJSUA2 engine has stopped")
         return endpoint
 
-    async def _run(self, function, *args):
-        """function(*args) on the engine thread."""
-        future = self._require().engine.submit(function, *args)
+    async def _run(self, function, *args, undo=None):
+        """function(*args) on the engine thread. Cancelling the task that
+        waits does not cancel the function, which still runs; `undo(result)`
+        then runs after it, so what it started is not left behind."""
+        engine = self._require().engine
+        job = engine.submit(function, *args)
+        waiting = asyncio.wrap_future(job)
+        waiting.add_done_callback(_retrieve)
         try:
-            return await asyncio.wrap_future(future)
+            return await asyncio.shield(waiting)
+        except asyncio.CancelledError:
+            if undo is not None:
+                job.add_done_callback(
+                    lambda done: done.exception() or engine.submit(undo, done.result())
+                )
+            raise
         except RuntimeError as exc:
             raise phone_error(exc) from exc
 
     # -- registration --
 
-    async def wait_registered(self, timeout=None):
+    async def wait_registered(self, timeout=None) -> None:
         timeout = timeout or self.timeouts.register
 
         async def until():
@@ -239,12 +255,12 @@ class AsyncPhone(PhoneEvents):
         except TimeoutError:
             raise WaitTimeout("REGISTER", timeout, self.reg) from None
 
-    async def register(self, timeout=None):
+    async def register(self, timeout=None) -> None:
         self._reg_failure = None
         await self._run(self._endpoint.set_registration, True, self.account_id)
         await self.wait_registered(timeout)
 
-    async def unregister(self, timeout=None):
+    async def unregister(self, timeout=None) -> None:
         await self._run(self._endpoint.set_registration, False, self.account_id)
 
         async def until():
@@ -267,11 +283,17 @@ class AsyncPhone(PhoneEvents):
         hub = self._require()
         # The Call exists before the core dials, so its first events find it.
         call = Call(self, uuid4().hex[:12])
-        await hub.acquire(call, self.timeouts.pool)
         lines = tuple(f"{k}: {v}" for k, v in (headers or {}).items())
+        endpoint = self._endpoint
         try:
+            await hub.acquire(call, self.timeouts.pool)
             call.destination = await self._run(
-                self._endpoint.start_call, target, lines, self.account_id, call.ref
+                endpoint.start_call,
+                target,
+                lines,
+                self.account_id,
+                call.ref,
+                undo=lambda _: endpoint.end_call(call.ref),  # cancelled: hang up
             )
         except BaseException:
             hub.forget(call)
@@ -279,7 +301,7 @@ class AsyncPhone(PhoneEvents):
         return call
 
     @contextlib.asynccontextmanager
-    async def call(self, target, *, headers=None, timeout=None):
+    async def call(self, target, *, headers=None, timeout=None) -> AsyncGenerator[Call]:
         """An answered call for the `async with` block, hung up after it.
         Raises CallFailed (486, 404...) if it is not answered."""
         call = await self.dial(target, headers=headers)
@@ -291,7 +313,9 @@ class AsyncPhone(PhoneEvents):
                 with contextlib.suppress(PhoneError):
                     await call.hangup()
 
-    async def dial_all(self, targets, handle, *, headers=None):
+    async def dial_all(
+        self, targets, handle, *, headers=None
+    ) -> list[tuple[str, object]]:
         """Dial every target within the Limits, run `await handle(call)` on
         each and hang up after. Returns [(target, result)] in the order given;
         a failure (CallFailed, WaitTimeout...) is that target's result."""
@@ -322,7 +346,7 @@ class AsyncPhone(PhoneEvents):
 
     async def request(
         self, method, target, body="", *, headers=None, content_type="", timeout=None
-    ):
+    ) -> PhoneEvents.Response:
         """Any request outside a dialog (OPTIONS, MESSAGE, NOTIFY...).
         Returns the final Phone.Response (method, code, reason). PJSUA sends
         these without credentials: a PBX that challenges them answers 401."""
@@ -349,17 +373,19 @@ class AsyncPhone(PhoneEvents):
         finally:
             self._pending.pop(request_id, None)
 
-    async def options(self, target, **kwargs):
+    async def options(self, target, **kwargs) -> PhoneEvents.Response:
         return await self.request("OPTIONS", target, **kwargs)
 
-    async def message(self, target, text, content_type="text/plain", **kwargs):
+    async def message(
+        self, target, text, content_type="text/plain", **kwargs
+    ) -> PhoneEvents.Response:
         return await self.request(
             "MESSAGE", target, text, content_type=content_type, **kwargs
         )
 
     # -- presence --
 
-    async def subscribe(self, target, *, dialog=False):
+    async def subscribe(self, target, *, dialog=False) -> str:
         """Watch `target`: Phone.Presence on each status change, or with
         dialog=True Phone.DialogState instead (BLF: idle, ringing, in a
         call). PJSUA keeps one of the two per target."""
@@ -367,20 +393,20 @@ class AsyncPhone(PhoneEvents):
             self._endpoint.subscribe, target, dialog, self.account_id
         )
 
-    async def unsubscribe(self, target):
+    async def unsubscribe(self, target) -> None:
         await self._run(self._endpoint.unsubscribe, target, self.account_id)
 
-    async def set_presence(self, online=True, note=""):
+    async def set_presence(self, online=True, note="") -> None:
         """What subscribers of this account see (Phone.Presence)."""
         await self._run(self._endpoint.set_presence, online, note, self.account_id)
 
-    async def typing(self, target, typing=True):
+    async def typing(self, target, typing=True) -> None:
         """Tell `target` we are (not) typing a MESSAGE: Phone.Typing there."""
         await self._run(self._endpoint.send_typing, target, typing, self.account_id)
 
     # -- endpoint --
 
-    async def nat_type(self, timeout=None):
+    async def nat_type(self, timeout=None) -> PhoneEvents.Nat:
         """The NAT in front of this endpoint, by STUN (Settings.stun_servers):
         a Phone.Nat event, e.g. type "Symmetric" or "Full Cone"."""
         queue = asyncio.Queue()
@@ -395,18 +421,21 @@ class AsyncPhone(PhoneEvents):
         finally:
             self._listeners.remove(entry)
 
-    async def configure(self, **changes):
+    async def configure(self, **changes) -> None:
         """media, wav, speaker, record, amd, devices: from the next call on."""
         await self._run(self._endpoint.configure, changes, self.account_id)
 
-    async def play(self, path, loop=False):
+    async def play(self, path, loop=False) -> None:
         """Play a WAV on this phone's speaker, the calls' playback_device
         (a ringtone, key tones). Returns when it has played; cancel the task
         to stop it sooner. With loop=True it plays until cancelled.
         call.play() sends a WAV to the other side instead."""
         with wave.open(str(path), "rb") as audio:
             seconds = audio.getnframes() / audio.getframerate()
-        token = await self._run(self._endpoint.play_local, str(path), loop)
+        endpoint = self._endpoint
+        token = await self._run(
+            endpoint.play_local, str(path), loop, undo=endpoint.stop_local
+        )
         try:
             if loop:
                 await asyncio.Event().wait()
@@ -421,20 +450,20 @@ class AsyncPhone(PhoneEvents):
         native = await self._run(self._endpoint.capabilities)
         return Capabilities(version=__version__, platform=sys.platform, **native)
 
-    async def devices(self):
+    async def devices(self) -> list[dict]:
         return await self._run(self._endpoint.devices)
 
-    async def codecs(self):
+    async def codecs(self) -> list[dict]:
         return await self._run(self._endpoint.codecs)
 
-    async def ip_changed(self):
+    async def ip_changed(self) -> None:
         """Tell PJSUA the network changed (Wi-Fi/VPN): it re-registers and
         updates live calls."""
         await self._run(self._endpoint.handle_ip_change)
 
     # -- events and handlers --
 
-    def on(self, event_type, **filters):
+    def on(self, event_type, **filters) -> Callable[[Callable], Callable]:
         """Decorator: `handler(event)` for each `event_type` whose attributes
         match `filters`, e.g. @phone.on(Call.Dtmf, digit="#"). Sync or async."""
 
@@ -444,7 +473,7 @@ class AsyncPhone(PhoneEvents):
 
         return register
 
-    async def events(self, *types):
+    async def events(self, *types: type[E]) -> AsyncIterator[E]:
         """Every event of this account (or of `types`), as it happens."""
         queue = asyncio.Queue()
         entry = (queue, types)
@@ -455,7 +484,7 @@ class AsyncPhone(PhoneEvents):
         finally:
             self._listeners.remove(entry)
 
-    async def serve(self):
+    async def serve(self) -> None:
         """Keep running the handlers until cancelled (Ctrl+C)."""
         self._require()
         await asyncio.Event().wait()
@@ -517,6 +546,12 @@ class AsyncPhone(PhoneEvents):
         log.error(
             "handler %s failed", getattr(handler, "__name__", handler), exc_info=exc
         )
+
+
+def _retrieve(future):
+    """A job nobody waits for any more: its error is not "never retrieved"."""
+    if not future.cancelled():
+        future.exception()
 
 
 def for_call(event, phone, call):

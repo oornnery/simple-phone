@@ -143,6 +143,7 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 await call.send("wav", "prompt.wav", loop=True)  # also "silent", "echo", "mic"
 await call.play("beep.wav")  # over what is being sent
 await phone.play("ring.wav")  # on the local speaker; loop=True until cancelled
+# sync Phone: ring = phone.play("ring.wav", loop=True) returns a future; ring.cancel()
 await call.record("in.wav")  # record(None) stops
 await call.dtmf("123#", method="rfc4733")  # or "info", "inband"
 digits = await call.gather(length=4, timeout=10)  # DTMF received
@@ -188,6 +189,8 @@ await phone.subscribe("1002")  # Presence events; dialog=True for BLF
 - **One subscription per buddy:** presence or dialog (BLF), not both.
 - **`wait_for` raises `CallFailed` if the call ends first**, and `WaitTimeout` on timeout. Catch them where a missing event is an expected outcome.
 - **Handlers can be plain functions or `async def`.** An exception in one is logged and kept in `phone.errors`; it does not stop the phone. Check `phone.errors` in tests.
+- **Cancelling is safe.** Cancel the task inside `dial`, `call`, `answer`, `play` or `hangup` (or use `asyncio.timeout()`): no call, player or slot is left behind, and a cancelled `hangup()` still hangs up.
+- **Settings are read at fixed moments.** `await phone.configure(media=...)` changes what the next call reads (media, wav, speaker, record, amd, devices, text); account fields need `account.close()` and `phone.account()` again; process fields (codec, transport, timers) need the phone reopened. The table is in [references/api.md](references/api.md).
 - **No sound card (CI, containers):** use `media="silent"`, `"echo"` or `"wav"`, never `"mic"` or `speaker`.
 - **Raw PJSUA2** is available as `from simple_phone import pjsua2 as pj`, but stay on the API unless a feature is missing: PJSUA2 objects must be touched only from the engine thread, and a wrong lifetime crashes the process.
 

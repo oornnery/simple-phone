@@ -60,6 +60,20 @@ The most used settings:
 
 `Limits(max_calls=4, calls_per_second=None)` paces outgoing calls: `dial()` waits for a free slot and raises `PoolTimeout` after `Timeouts.pool` seconds. `Timeouts(register=30, setup=30, pool=30, request=10)` sets the default waits.
 
+### When a setting takes effect
+
+Changing `phone.settings` by hand changes nothing. Each setting is read at one of four moments:
+
+| When | Settings | How to change it |
+|---|---|---|
+| During a call | `media`, `wav`, `wav_loop` | `await call.send(media, wav, loop=...)` |
+| | `speaker` | `await call.speaker(True)` |
+| | `record` | `await call.record(path)` |
+| | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | `await call.amd(amd_greeting_ms=...)`, for the decisions still to come |
+| From the next call | Those above, and `amd`, `capture_device`, `playback_device`, `text`, `follow_redirects`, `accept_transfers` | `await phone.configure(media="echo", ...)`, for that account. A ringing call also takes `media`, `wav`, `speaker` and `record` in `call.answer(...)` |
+| When the account opens | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `local_port`, `rtp_port`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi` | `await account.close()`, then `await phone.account(...)` with the new values. Its calls end; the other accounts go on. For the first account, reopen the phone. `register()` and `unregister()` work at any time |
+| When the phone opens | `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `stun_servers`, `qos`, `codec`, `ec_tail`, `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, `rx_drop_pct`, `tx_drop_pct`, `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms`, `compact_headers`, `user_agent`, `log_level`, `stats_interval`, `max_calls` | Leave the `async with` block and open the phone again: every call and account ends. They belong to the process, so every account shares the first phone's values, and an account that asks for another value is refused |
+
 ## Calls
 
 ```python
@@ -198,6 +212,9 @@ await phone.play("key.wav")  # on this phone's speaker, no call needed
 ring = asyncio.create_task(phone.play("ring.wav", loop=True))
 ring.cancel()  # a loop plays until its task is cancelled
 
+ring = Phone(...).play("ring.wav", loop=True)  # sync: returns at once, a future
+ring.cancel()  # stops it; no thread of your own
+
 async for frame in call.audio():  # received audio: 20 ms, 8 kHz, 16-bit mono
     ...
 stream = await call.stream(rate=16000)  # audio from Python
@@ -272,6 +289,19 @@ Every error of the library is a `PhoneError`. Catch the subclass, or compare `er
 | `PhoneError` | `error` | Anything else; read `native` |
 
 Wrong settings raise `ValueError` before anything starts.
+
+### Cancelling
+
+Cancelling the task that waits (`task.cancel()`, `asyncio.timeout()`, Ctrl+C) is safe at any point. It stops the wait, not PJSIP: what was already sent to it still runs, and what it started is undone.
+
+| Cancelled inside | What is left |
+|---|---|
+| `phone.dial()`, `phone.call()` | No call: the one being dialled is hung up and its slot of `Limits` is free. If `dial()` had returned, the call is yours to hang up |
+| `call.answer()` | The call, answered or still ringing: read `call.state` |
+| `call.play()`, `phone.play()` | The sound stops and its player is freed |
+| `call.hangup()` | The call still ends; only the wait for its report stops |
+| `call.audio()`, `call.events()`, `phone.events()` | The stream is closed |
+| `phone.account()` | No account: it is closed again, with its SIP port |
 
 ## PJSUA2 directly
 

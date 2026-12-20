@@ -1,5 +1,12 @@
 # Log
 
+## 2026-12-20
+
+- Did: the rest of phase 1 of RFC 0001. Cancellation: `_run()` shields the engine job and takes an `undo`, so a cancelled `dial`, `play`, `audio` or `account` leaves nothing native behind and a cancelled `hangup` still hangs up. Sync `Phone.play(loop=True)` returns a future. Return annotations on every public method. The settings table in `docs/api.md`, with `configure()` taking every setting a call reads at start. `THIRD_PARTY_NOTICES.md` in the wheels.
+- Did: `simple-phone devices` and `doctor` without a server bind any free SIP port; the command tests dial from 5089. Why: they failed whenever another phone on the machine held 5070.
+- Checked: `tests/test_api.py` 46 tests pass, among them `CancellationTest` (cancel at 0, 2, 20 and 200 ms into each action) and the tests that compare the docs' table with `Settings`; `tests/test_cli.py` 20 pass with another phone on 5070.
+- Left: G.722.1 is compiled into the wheels and Polycom licenses its patents under its own (royalty-free) agreement: the owner should decide whether to keep that codec.
+
 ## 2026-12-19
 
 - Did: phase 1 of RFC 0001, first part: `phone.capabilities()`, structured errors (`kind`, `native`, subclasses of `PhoneError`) and `account.close()` for one account. Why: an application needs to ask what the build can do and to tell errors apart without parsing messages.
