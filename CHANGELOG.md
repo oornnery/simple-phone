@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `phone.account()` with the id of an account whose `close()` had not finished raised "Duplicate account_id". It now waits for that close.
+
 ## 0.1.28
 
 - 0.1.27 was tagged but not published: a test failed on the macOS runner. Its changes, below, ship in this version.
