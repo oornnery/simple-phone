@@ -57,6 +57,8 @@ jobs:
         run: bash scripts/check.sh
       - name: PJSUA2 integration on localhost
         run: bash scripts/test.sh --native
+      - name: Stress, 60 calls with WAV, AMD and recording
+        run: .venv/bin/python scripts/stress.py --calls 60 --seconds 10 --rounds 2
       - name: Start Asterisk (Docker)
         run: bash scripts/asterisk.sh
       - name: Tests against Asterisk

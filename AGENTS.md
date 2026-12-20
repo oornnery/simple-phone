@@ -30,6 +30,7 @@ bash scripts/check.sh               # ruff, ty, metadata, unit tests: run before
 bash scripts/ci.sh                  # what CI runs; the pre-push hook runs it for you
 bash scripts/ci-windows.sh          # from WSL: the Windows wheel and its tests, on Windows
 bash scripts/test.sh --native       # PJSUA2 integration on localhost
+.venv/bin/python scripts/stress.py --calls 60   # many calls at once; CI runs it, not the fast suite
 bash scripts/asterisk.sh && ASTERISK_HOST=127.0.0.1 .venv/bin/python -m unittest discover -s tests -t tests -p 'test_asterisk.py'
 ```
 
