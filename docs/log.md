@@ -16,7 +16,10 @@
 - Bug: the Linux wheels were built without TLS and `--check` stopped them → a static libcrypto needs `-ldl`, which glibc 2.28 keeps apart → `LIBS` in `build_pjsip.sh`; the check itself.
 - Did: first part of phase 4 of RFC 0001: `tests/test_signalling.py` (lost, repeated and late SIP messages, from a bare socket instead of SIPp: no new program, and it runs on every system), `scripts/stress.py` and `scripts/player_eof.cpp`, a minimal PJSUA2 program for the player's use after free.
 - Checked: the 5 signalling tests pass; `stress.py` with 5 calls passes, 60 calls not run yet; `player_eof` crashed in `AudioMediaPlayer::eof_cb` (gdb).
-- Left: publish 0.1.27 once PR 3 is green. Phase 4: run the 60-call stress in CI, try examples 13 (tkinter) and 14 (voice agent) and list them in the README, report the player bug to PJSIP (the owner decides), release 0.1.28.
+- Did: examples 13 (tkinter softphone) and 14 (voice agent), on the public API only.
+- Checked: 14 with scripted STT and TTS (greeting, three turns, goodbye; no models downloaded); 13 with a fake `tkinter` that presses the buttons (dial, DTMF, hang up, incoming, answer): the window itself was never drawn, Tk is missing here.
+- Checked: `stress.py` in CI: 60 of 60 calls good in both rounds, about 110% of a core, closed in 1.1 s.
+- Left: publish 0.1.27 once PR 3 is green. Phase 4: report the player bug to PJSIP (the owner decides), release 0.1.28.
 - Left: twice, closing a phone took over 15 s inside `libDestroy()`, then ended by itself; once the next test could not open a phone. Cause unknown: 800 open, call and close cycles under load did not reproduce it. The engine now warns with the place where PJSIP is.
 - Left: G.722.1 is compiled into the wheels and Polycom licenses its patents under its own (royalty-free) agreement: the owner should decide whether to keep that codec.
 

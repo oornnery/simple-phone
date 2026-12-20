@@ -21,5 +21,7 @@ python 01_call.py
 | [10_ivr_server.py](10_ivr_server.py) | An IVR on the answering side: `say` (Piper, with barge-in) and `gather` (extra `tts`) |
 | [11_listen.py](11_listen.py) | `listen()` (Whisper) and `transcript` against that IVR (extra `stt`) |
 | [12_presence_text.py](12_presence_text.py) | Presence (`subscribe`, `set_presence`), `typing`, real-time text (`text=True`, `send_text`), `Phone.Rejected` |
+| [13_softphone.py](13_softphone.py) | A softphone window: tkinter on one thread, `AsyncPhone` on its own loop; buttons send coroutines, handlers fill a queue the window reads (needs Tk) |
+| [14_voice_agent.py](14_voice_agent.py) | A voice agent that answers: `listen()` → `reply()` (where a language model goes) → `say(interrupt=True)`, until the caller says goodbye (extras `stt` and `tts`) |
 
-Start `python 10_ivr_server.py` in another terminal before 11. Generated files (WAVs) go to `/tmp/simple-phone-examples/`.
+Start `python 10_ivr_server.py` in another terminal before 11. 14 listens on port 5072 too: call it from a softphone. Generated files (WAVs) go to `/tmp/simple-phone-examples/`.
