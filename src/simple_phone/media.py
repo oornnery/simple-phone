@@ -6,6 +6,7 @@
     stream = await call.stream(rate=16000)   # Python-fed source
     await call.say("Hello")                  # TTS through a stream
     text = await call.listen()               # next utterance, via STT
+    async with call.playing("in.wav") as sound: ...  # sound.pause(), .resume()
     save_wav("beep.wav", tone(880, 0.3))     # test audio: tone, noise, silence
 
 Speech engines are protocols: anything with `async transcribe(pcm, rate)`
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import array
 import asyncio
+import contextlib
 import math
 import os
 import random
@@ -24,10 +26,13 @@ import sys
 import time
 import wave
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Protocol
+
+from .models import PhoneError
 
 
 @dataclass(frozen=True)
@@ -69,6 +74,89 @@ class Stream:
     async def drain(self):
         while self._port.pending() > 0:
             await asyncio.sleep(0.02)
+
+
+class Playback:
+    """A sound that is playing, from phone.playing() or call.playing()."""
+
+    def __init__(self, seconds, set_paused):
+        self.paused = False
+        self._seconds = seconds  # of sound still to play
+        self._set_paused = set_paused
+        self._loop, self._changed = asyncio.get_running_loop(), asyncio.Event()
+        self._over = False
+        self._error: BaseException | None = None
+        self._task = asyncio.ensure_future(self._play())
+
+    def pause(self) -> None:
+        """Stop the sound, keeping its place in the file. No await: like
+        resume(), it works from any thread."""
+        self._set(True)
+
+    def resume(self) -> None:
+        self._set(False)
+
+    async def wait(self) -> None:
+        """Return when it has played to the end, pauses included, or when
+        it is stopped. With loop=True that is the end of the call."""
+        await asyncio.wait({self._task})
+        self._check()
+
+    def _set(self, paused):
+        self.paused = paused
+        with contextlib.suppress(RuntimeError):  # the loop has closed
+            self._loop.call_soon_threadsafe(self._changed.set)
+
+    def _end(self):
+        self._over = True
+        self._changed.set()
+
+    def _check(self):
+        """Raise, once, what went wrong while it played."""
+        error, self._error = self._error, None
+        if error is not None:
+            raise error
+
+    async def _play(self):
+        paused = False
+        try:
+            while self._seconds > 0 and not self._over:
+                self._changed.clear()
+                if self.paused != paused:
+                    await self._set_paused(not paused)
+                    paused = not paused
+                started = self._loop.time()
+                endless = paused or math.isinf(self._seconds)
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(
+                        self._changed.wait(), None if endless else self._seconds
+                    )
+                if not paused:
+                    self._seconds -= self._loop.time() - started
+        except PhoneError as error:
+            self._error = error
+
+
+@contextlib.asynccontextmanager
+async def playing(path, loop, start, set_paused, stop) -> AsyncGenerator[Playback]:
+    """What phone.playing() and call.playing() share. `start()` opens the WAV,
+    paused, and returns a token for `set_paused(token, paused)` and `stop(token)`."""
+    with wave.open(str(path), "rb") as audio:
+        seconds = audio.getnframes() / audio.getframerate()
+    token = await start()
+    sound = None
+    try:
+        await set_paused(token, False)
+        sound = Playback(
+            math.inf if loop else seconds + 0.2, partial(set_paused, token)
+        )
+        yield sound
+        sound._check()
+    finally:
+        if sound is not None:
+            sound._task.cancel()
+        with contextlib.suppress(PhoneError):  # the call or the phone is over
+            await stop(token)
 
 
 # -- speech engines --

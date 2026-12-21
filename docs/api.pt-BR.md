@@ -57,7 +57,7 @@ As configurações mais usadas:
 | `rx_drop_pct`, `tx_drop_pct` | Descarta essa porcentagem do RTP recebido ou enviado: perda de pacotes sem `netem`. Vale para o processo todo | 0 |
 | `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms` | Timers de transação SIP (RFC 3261) e a espera até uma requisição falhar com 408. Valem para o processo todo | 500, 4000, 5000, 32000 |
 
-`await phone.account(user="1002", password=...)` adiciona outra conta no mesmo endpoint. Ela herda as configurações deste telefone, menos as que você passar, como outro `transport` ou `codec`, e usa a próxima porta SIP livre (5071 depois de 5070) e portas RTP acima das contas já abertas. Um pedido recebido cujo usuário no To ou na Request-URI não casa com nenhuma conta, como um DID que o PBX coloca ali, vai para a conta dona da porta SIP onde chegou; com uma porta só, iria sempre para a primeira conta. Libere no firewall a porta de cada conta. Também aceita o caminho de um perfil JSON ou TOML ou um `Settings`. Com `register=False`, duas contas ligam uma para a outra em `phone.uri`, sem servidor. `await account.close()` remove só aquela conta: as chamadas dela terminam, ela cancela o registro e a porta SIP fica livre de novo, enquanto as outras contas e as chamadas delas continuam. `phone.account()` com a id de uma conta que ainda está fechando espera esse fechamento e depois a abre de novo. O primeiro telefone fecha tudo.
+`await phone.account(user="1002", password=...)` adiciona outra conta no mesmo endpoint. Ela herda as configurações deste telefone, menos as que você passar, como outro `transport` ou `codec`, e usa a próxima porta SIP livre (5071 depois de 5070) e portas RTP acima das contas já abertas. Um pedido recebido cujo usuário no To ou na Request-URI não casa com nenhuma conta, como um DID que o PBX coloca ali, vai para a conta dona da porta SIP onde chegou; com uma porta só, iria sempre para a primeira conta. Libere no firewall a porta de cada conta. Também aceita o caminho de um perfil JSON ou TOML ou um `Settings`. Com `register=False`, duas contas ligam uma para a outra em `phone.uri`, sem servidor. `async with await phone.account(...) as conta:` fecha a conta depois do bloco, e `await conta.close()` faz o mesmo à mão. Fechar remove só aquela conta: as chamadas dela terminam, ela cancela o registro e a porta SIP fica livre de novo, enquanto as outras contas e as chamadas delas continuam. `phone.account()` com a id de uma conta que ainda está fechando espera esse fechamento e depois a abre de novo. O primeiro telefone fecha tudo.
 
 `Limits(max_calls=4, calls_per_second=None)` dita o ritmo das chamadas feitas: `dial()` espera uma vaga e levanta `PoolTimeout` depois de `Timeouts.pool` segundos. `Timeouts(register=30, setup=30, pool=30, request=10)` define as esperas padrão.
 
@@ -231,11 +231,18 @@ await call.record("os-dois.wav", mix="both")  # ou "stereo": recebido | enviado
 await call.speaker()  # toca o áudio recebido na placa de som
 
 await phone.play("tecla.wav")  # no alto-falante deste telefone, sem chamada
-toque = asyncio.create_task(phone.play("toque.wav", loop=True))
-toque.cancel()  # um loop toca até a tarefa ser cancelada
 
-toque = Phone(...).play("toque.wav", loop=True)  # síncrono: volta na hora, um future
-toque.cancel()  # para o som; sem thread sua
+async with phone.playing("toque.wav", loop=True) as toque:  # toca durante o bloco
+    toque.pause()  # guarda o ponto do arquivo
+    toque.resume()  # métodos comuns, de qualquer thread
+    await call.answered()
+# fora do bloco o som já parou, também depois de um erro
+
+async with call.playing("musica.wav") as musica:  # o mesmo, enviado ao outro lado
+    await musica.wait()  # até tocar tudo, ou a chamada acabar
+
+async with call.recording("trecho.wav", mix="both"):  # record() para um bloco
+    ...  # depois dele o arquivo está completo
 
 async for frame in call.audio():  # áudio recebido: 20 ms, 8 kHz, 16 bits mono
     ...
@@ -360,7 +367,7 @@ Cancelar a tarefa que espera (`task.cancel()`, `asyncio.timeout()`, Ctrl+C) é s
 |---|---|
 | `phone.dial()`, `phone.call()` | Nenhuma chamada: a que estava sendo discada é desligada e a vaga de `Limits` fica livre. Se `dial()` já tinha retornado, a chamada é sua para desligar |
 | `call.answer()` | A chamada, atendida ou ainda tocando: leia `call.state` |
-| `call.play()`, `phone.play()` | O som para e o player é liberado |
+| `call.play()`, `phone.play()`, `playing()` | O som para e o player é liberado |
 | `call.hangup()` | A chamada termina mesmo assim; só a espera pelo relatório para |
 | `call.audio()`, `call.events()`, `phone.events()` | O stream é fechado |
 | `phone.account()` | Nenhuma conta: ela é fechada de novo, com a porta SIP |

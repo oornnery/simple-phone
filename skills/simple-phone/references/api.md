@@ -57,7 +57,7 @@ The most used settings:
 | `rx_drop_pct`, `tx_drop_pct` | Drop this percentage of received or sent RTP: packet loss without `netem`. Process-wide | 0 |
 | `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms` | SIP transaction timers (RFC 3261) and the wait before a request fails with 408. Process-wide | 500, 4000, 5000, 32000 |
 
-`await phone.account(user="1002", password=...)` adds another account on the same endpoint. It keeps this phone's settings except the ones you pass, such as another `transport` or `codec`, and takes the next free SIP port (5071 after 5070) and RTP ports above the accounts already open. An incoming request whose To or Request-URI user matches no account, such as a DID a PBX puts there, goes to the account that owns the SIP port it reached; with one shared port it would always go to the first account. Open firewalls for every account's port. It also takes a JSON or TOML profile path or a `Settings`. With `register=False`, two accounts can call each other at `phone.uri`, with no server. `await account.close()` removes that account alone: its calls end, it unregisters and its SIP port is free again, while the other accounts and their calls go on. `phone.account()` with the id of an account still closing waits for that close, then opens it again. The first phone closes everything.
+`await phone.account(user="1002", password=...)` adds another account on the same endpoint. It keeps this phone's settings except the ones you pass, such as another `transport` or `codec`, and takes the next free SIP port (5071 after 5070) and RTP ports above the accounts already open. An incoming request whose To or Request-URI user matches no account, such as a DID a PBX puts there, goes to the account that owns the SIP port it reached; with one shared port it would always go to the first account. Open firewalls for every account's port. It also takes a JSON or TOML profile path or a `Settings`. With `register=False`, two accounts can call each other at `phone.uri`, with no server. `async with await phone.account(...) as account:` closes the account after the block, and `await account.close()` does it by hand. Closing removes that account alone: its calls end, it unregisters and its SIP port is free again, while the other accounts and their calls go on. `phone.account()` with the id of an account still closing waits for that close, then opens it again. The first phone closes everything.
 
 `Limits(max_calls=4, calls_per_second=None)` paces outgoing calls: `dial()` waits for a free slot and raises `PoolTimeout` after `Timeouts.pool` seconds. `Timeouts(register=30, setup=30, pool=30, request=10)` sets the default waits.
 
@@ -231,11 +231,18 @@ await call.record("both.wav", mix="both")  # or "stereo": left received, right s
 await call.speaker()  # play received audio on the sound card
 
 await phone.play("key.wav")  # on this phone's speaker, no call needed
-ring = asyncio.create_task(phone.play("ring.wav", loop=True))
-ring.cancel()  # a loop plays until its task is cancelled
 
-ring = Phone(...).play("ring.wav", loop=True)  # sync: returns at once, a future
-ring.cancel()  # stops it; no thread of your own
+async with phone.playing("ring.wav", loop=True) as ring:  # plays during the block
+    ring.pause()  # keeps its place in the file
+    ring.resume()  # plain methods, from any thread
+    await call.answered()
+# out of the block the sound has stopped, also after an error
+
+async with call.playing("music.wav") as music:  # the same, sent to the far end
+    await music.wait()  # until it has played, or the call ends
+
+async with call.recording("part.wav", mix="both"):  # record() for a block
+    ...  # after it the file is complete
 
 async for frame in call.audio():  # received audio: 20 ms, 8 kHz, 16-bit mono
     ...
@@ -356,7 +363,7 @@ Cancelling the task that waits (`task.cancel()`, `asyncio.timeout()`, Ctrl+C) is
 |---|---|
 | `phone.dial()`, `phone.call()` | No call: the one being dialled is hung up and its slot of `Limits` is free. If `dial()` had returned, the call is yours to hang up |
 | `call.answer()` | The call, answered or still ringing: read `call.state` |
-| `call.play()`, `phone.play()` | The sound stops and its player is freed |
+| `call.play()`, `phone.play()`, `playing()` | The sound stops and its player is freed |
 | `call.hangup()` | The call still ends; only the wait for its report stops |
 | `call.audio()`, `call.events()`, `phone.events()` | The stream is closed |
 | `phone.account()` | No account: it is closed again, with its SIP port |

@@ -648,20 +648,28 @@ class Call(pj.Call):
 
     # -- extra audio into the call (e.g. text-to-speech) --
 
-    def play(self, path):
-        """Send a WAV once, mixed with the call's media. Returns a token."""
+    def play(self, path, loop=False):
+        """A WAV to send, mixed with the call's media. Returns a token;
+        pause_play(token, False) starts it."""
         player = pj.AudioMediaPlayer()
-        player.createPlayer(str(path), pj.PJMEDIA_FILE_NO_LOOP)
-        self.connect(player, self.audio())
+        player.createPlayer(str(path), 0 if loop else pj.PJMEDIA_FILE_NO_LOOP)
         token = next(_tokens)
         self.plays[token] = player
         return token
 
+    def pause_play(self, token, paused):
+        """The bridge reads a player only while something listens to it, so
+        an unlinked one keeps its place in the file."""
+        player = self.plays.get(token)
+        if player is None:
+            return
+        self.unlink([link for link in self.links if link[0] is player])
+        if not paused and not self.ended_at:
+            self.connect(player, self.audio())
+
     def stop_play(self, token):
-        player = self.plays.pop(token, None)
-        if player is not None:
-            self.unlink([link for link in self.links if link[0] is player])
-            destroy_native(player)
+        self.pause_play(token, True)
+        destroy_native(self.plays.pop(token, None))
 
     # -- received audio to Python --
 

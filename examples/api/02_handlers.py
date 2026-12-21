@@ -37,17 +37,14 @@ async def main():
         def ended(event):
             print("[extension] ended:", event.report.code, event.report.reason)
 
-        async def show_states():
-            async for event in phone.events(Call.StateChanged):
-                print("[caller] state:", event.state, event.code)
-
-        watcher = asyncio.create_task(show_states())
         call = await phone.dial(extension.uri)
-        await call.answered()
+        async for event in phone.events(Call.StateChanged):  # until answered
+            print("[caller] state:", event.state, event.code)
+            if event.state == "CONFIRMED":
+                break
         await call.dtmf("12#")
         report = await call.ended(timeout=10)  # the extension hangs up on '#'
         print("Answered:", report.answered, "| flow:", " ".join(call.trace.flow()))
-        watcher.cancel()
 
 
 asyncio.run(main())

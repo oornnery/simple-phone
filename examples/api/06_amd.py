@@ -38,9 +38,8 @@ async def main():
             print("SIP hints:", amd.hints)
             if amd.result == "machine":
                 await call.dtmf("1")
-                await call.record(answer_file)
-                await asyncio.sleep(2)
-                await call.record(None)
+                async with call.recording(answer_file):  # only this stretch
+                    await asyncio.sleep(2)
                 print("Reply to option 1 recorded in", answer_file)
 
 

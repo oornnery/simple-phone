@@ -20,9 +20,9 @@ import inspect
 import logging
 import os
 import sys
-import wave
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import replace
+from functools import partial
 from itertools import count
 from uuid import uuid4
 
@@ -31,6 +31,7 @@ from .core.config import DEVICES, MAX_CALLS
 from .core.engine import Engine
 from .core.profiles import derive_account, load_account, load_profile
 from .events import CallEvents, PhoneEvents
+from .media import Playback, playing
 from .models import (
     Capabilities,
     Limits,
@@ -115,6 +116,9 @@ class AsyncPhone(PhoneEvents):
     # -- lifecycle --
 
     async def __aenter__(self):
+        if not self._owner:  # `async with await phone.account(...)`: open already
+            self._require()
+            return self
         if self._hub is not None:
             raise PhoneError("Phone is already open")
         engine = Engine(self.settings, self.password)
@@ -177,6 +181,7 @@ class AsyncPhone(PhoneEvents):
             await phone.account(user="1002")  # this phone's settings, another user
             await phone.account("1002.json")  # a JSON or TOML profile
             await phone.account(Settings(...))
+            async with await phone.account(user="1002") as far:  # closed after it
         """
         hub = self._require()
         accounts = [phone.settings for phone in hub.phones.values()]
@@ -451,19 +456,26 @@ class AsyncPhone(PhoneEvents):
         (a ringtone, key tones). Returns when it has played; cancel the task
         to stop it sooner. With loop=True it plays until cancelled.
         call.play() sends a WAV to the other side instead."""
-        with wave.open(str(path), "rb") as audio:
-            seconds = audio.getnframes() / audio.getframerate()
+        async with self.playing(path, loop) as sound:
+            await sound.wait()
+
+    @contextlib.asynccontextmanager
+    async def playing(self, path, loop=False) -> AsyncGenerator[Playback]:
+        """play() during the `async with` block, which goes on meanwhile. The
+        sound stops with the block; pause() and resume() it."""
         endpoint = self._endpoint
-        token = await self._run(
-            endpoint.play_local, str(path), loop, undo=endpoint.stop_local
+
+        async def set_paused(token, paused):
+            await self._run(endpoint.pause_local, token, paused)
+
+        async def stop(token):
+            await self._run(endpoint.stop_local, token)
+
+        start = partial(
+            self._run, endpoint.play_local, str(path), loop, undo=endpoint.stop_local
         )
-        try:
-            if loop:
-                await asyncio.Event().wait()
-            await asyncio.sleep(seconds + 0.2)
-        finally:
-            with contextlib.suppress(PhoneError):
-                await self._run(self._endpoint.stop_local, token)
+        async with playing(path, loop, start, set_paused, stop) as sound:
+            yield sound
 
     async def capabilities(self) -> Capabilities:
         """What this install can do: PJSIP version, transports, TLS, SRTP,

@@ -2,6 +2,9 @@
 
 ## 2026-12-21
 
+- Did: `playing()` on the phone and the call (pause, resume, wait), `call.recording()` and accounts as `async with` blocks. Why: Sonare asked for pause and resume, and the user did not want `asyncio.create_task(phone.play(...))` in their code. A pause unlinks the player from the bridge, which then stops reading the file. `account()` stays a coroutine (`async with await`), so `create_task(phone.account(...))` still works.
+- Checked: against a public SIP server (Mizu), over UDP and behind NAT: REGISTER and unREGISTER, an IVR, a call between two accounts with a paused and resumed `play()`, DTMF both ways, BYE from the far end, CANCEL (487) and a 486.
+- Bug: `close()` cleared `registered` only for accounts of `phone.account()` → state has to be reset on every path of a close → `test_a_closed_phone_is_not_registered`.
 - Did: 0.1.29 and 0.1.30 published (15 wheels each on PyPI); 0.1.30 carries PJSIP 2.18, green in CI on the three systems with the 60-call stress.
 - Did: the `stt` and `tts` extras carry `python_version < '3.15'`, and the engines say why they are missing there. Why: Sonare runs on 3.15 and its install failed; of their dependencies only onnxruntime (1.32.0) has no cp315 wheel. Remove the marker when it has one.
 - Did: PJSIP 2.17 → 2.18. Upstream fixed the `AudioMediaPlayer` EOF use after free (pjsip/pjproject#5045), so `detachPlayerEof` and `drop_player` are gone; players are deleted with `destroy_native`. 2.18 makes the transport array configurable (`PJSUA_MAX_TRANSPORTS`), so `config_site.h` sets 64 instead of `build_pjsip.sh`/`.ps1` patching `pjsua_internal.h`. Bundled libSRTP is still 2.5.0.

@@ -271,7 +271,7 @@ ctl.hw { @args [ CARD ] @args.CARD { type string } type hw card $CARD }
 
 
 PLAY_ON_SPEAKER = """
-import asyncio, contextlib, tempfile, time
+import asyncio, contextlib, tempfile, threading, time
 from simple_phone import AsyncPhone, Phone
 from simple_phone.media import noise, save_wav
 
@@ -285,6 +285,18 @@ async def main():
         started = time.monotonic()
         await phone.play(path)  # returns once played
         assert 0.4 < time.monotonic() - started < 3
+        started = time.monotonic()
+        async with phone.playing(path) as sound:  # the block goes on meanwhile
+            assert time.monotonic() - started < 0.4
+            await asyncio.sleep(0.2)
+            sound.pause()
+            await asyncio.sleep(1.5)  # PJSIP closes an idle card after 1 s
+            sound.resume()
+            await asyncio.wait_for(sound.wait(), 3)
+        assert time.monotonic() - started > 1.9
+        async with phone.playing(path, loop=True):
+            await asyncio.sleep(0.7)  # longer than the file
+        assert await phone._run(lambda: len(phone._endpoint.local_players)) == 0
         ring = asyncio.create_task(phone.play(path, loop=True))
         await asyncio.sleep(1.2)
         assert not ring.done()  # a loop plays until cancelled
@@ -315,6 +327,15 @@ with Phone(local_port=5097, rtp_port=42000, **SETTINGS) as phone:  # no await
     time.sleep(0.3)
     assert phone._run(lambda: len(phone._endpoint.local_players)) == 0
     phone.play(PATH)  # once: blocks until played
+    started = time.monotonic()
+    with phone.playing(PATH) as sound:
+        threading.Timer(0.2, sound.pause).start()  # from another thread
+        threading.Timer(1.2, sound.resume).start()
+        sound.wait()
+    assert time.monotonic() - started > 1.4
+    with phone.account(user="1002", local_port=5098, rtp_port=42200) as far:
+        assert "1002" in far.uri
+    assert phone._run(lambda: len(phone._endpoint.accounts)) == 1
 """
 
 

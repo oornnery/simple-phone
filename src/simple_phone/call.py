@@ -5,16 +5,16 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-import wave
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import replace
+from functools import partial
 from typing import TypeVar
 
 from .core.amd import by_words
 from .core.call import Call as Native
 from .core.sip import SipMessage
 from .events import CallEvents, Event
-from .media import AudioFrame, Stream, rms, utterances
+from .media import AudioFrame, Playback, Stream, playing, rms, utterances
 from .models import (
     Amd,
     CallEnded,
@@ -223,22 +223,48 @@ class Call(CallEvents):
         (received on the left channel, sent on the right)."""
         await self._do(Native.set_recording, str(path) if path else None, mix)
 
+    @contextlib.asynccontextmanager
+    async def recording(self, path, mix="received") -> AsyncGenerator[None]:
+        """record() for the `async with` block: the file is complete after it."""
+        await self._do(
+            Native.set_recording,
+            str(path),
+            mix,
+            undo=lambda call, _: call.set_recording(None),
+        )
+        try:
+            yield
+        finally:
+            with contextlib.suppress(CallEnded):  # the hangup closed the file
+                if self.report is None:
+                    await self.record(None)
+
     async def play(self, path) -> None:
         """Send a WAV to the other side (mixed with the call's media) and
         return when it has played, or when the call ends."""
-        with wave.open(str(path), "rb") as audio:
-            seconds = audio.getnframes() / audio.getframerate()
-        token = await self._do(Native.play, str(path), undo=Native.stop_play)
-        try:
-            await self.ended(timeout=seconds + 0.2)  # returns early on hangup
-        except WaitTimeout:
-            pass  # played to the end
-        finally:
+        async with self.playing(path) as sound:
+            await sound.wait()
+
+    @contextlib.asynccontextmanager
+    async def playing(self, path, loop=False) -> AsyncGenerator[Playback]:
+        """play() during the `async with` block, which goes on meanwhile. The
+        sound stops with the block or the call; pause() and resume() it."""
+
+        async def set_paused(token, paused):
+            await self._do(Native.pause_play, token, paused, live=False)
+
+        async def stop(token):
             if self.report is None:
-                try:
-                    await self._do(Native.stop_play, token, live=False)
-                except PhoneError:
-                    pass
+                await self._do(Native.stop_play, token, live=False)
+
+        start = partial(self._do, Native.play, str(path), loop, undo=Native.stop_play)
+        async with playing(path, loop, start, set_paused, stop) as sound:
+            over = asyncio.ensure_future(self.ended())
+            over.add_done_callback(lambda _: sound._end())
+            try:
+                yield sound
+            finally:
+                over.cancel()
 
     # -- media --
 

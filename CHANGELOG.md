@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `async with phone.playing(path, loop=False) as sound:` and `call.playing(...)` play a WAV while the block runs, with no task of your own, and stop it after the block, also on an error. `sound.pause()` and `sound.resume()` keep the place in the file and work from any thread; `await sound.wait()` waits for the end. `play()` is unchanged.
+- `async with call.recording(path, mix=...)` records for the block: the file is complete after it.
+- `async with await phone.account(...) as account:` closes the account after the block.
 - Fixed: `phone.registered` stayed `True` after the phone that opened PJSIP was closed, although it had unregistered.
 
 ## 0.1.31

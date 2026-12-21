@@ -35,7 +35,7 @@ async def main():
 
         async with phone.call(far.uri) as call:
             await call.send("wav", music, loop=True)  # what we transmit
-            await call.record(received)  # records what we hear
+            await call.record(received)  # records what we hear, until record(None)
 
             frames = []
             async for frame in call.audio():  # received PCM, 20 ms per frame
@@ -55,6 +55,9 @@ async def main():
 
             await call.send("silent")
             await call.play(beep)  # plays on top and returns when done
+            async with call.playing(music, loop=True) as sound:  # during the block
+                await asyncio.sleep(0.5)
+                sound.pause()  # resume() goes on from the same place
             stream = await call.stream()  # a source fed from Python
             stream.write(AudioFrame(tone(660, 0.3)))
             await stream.drain()

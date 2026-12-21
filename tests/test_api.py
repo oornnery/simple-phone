@@ -748,6 +748,19 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(second.state, "CONFIRMED")
             self.assertEqual(phone.errors, [])
 
+    async def test_an_account_closes_with_its_block(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            with self.assertRaises(ZeroDivisionError):
+                async with await phone.account(local("1002", "b", 46200)) as other:
+                    self.assertIn("b", phone._hub.phones)
+                    1 / 0  # noqa: B018 - an error inside the block
+            self.assertNotIn("b", phone._hub.phones)
+            with self.assertRaises(PhoneError):  # closed: it cannot come back
+                async with other:
+                    pass
+            await phone.account(local("1002", "b", 46200))  # its port is free
+            self.assertIn("b", phone._hub.phones)
+
     async def test_a_closed_phone_is_not_registered(self):
         async with AsyncPhone(local("1001", "a", 46000)) as phone:
             other = await phone.account(local("1002", "b", 46200))
@@ -910,6 +923,45 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         (both,), seconds = self.channels(mixed)
         self.assertGreater(seconds, 0.5)  # closed by the hangup
         self.assertGreater(max(both), 300)
+
+    async def test_playing_pauses_and_goes_on_from_the_same_place(self):
+        path, part = self.folder / "stereo.wav", self.folder / "part.wav"
+        await self.answer_with()  # silent
+        hiss = save_wav(self.folder / "second.wav", noise(1))
+        async with self.phone.call(self.other.uri) as call:
+            with self.assertRaises(FileNotFoundError):
+                async with call.playing(self.folder / "none.wav"):
+                    pass
+            async with call.recording(path, mix="stereo"):
+                await asyncio.sleep(0.3)
+                async with call.playing(hiss) as sound:  # the block goes on
+                    await asyncio.sleep(0.5)
+                    sound.pause()
+                    await asyncio.sleep(1)  # longer than what is left to play
+                    sound.resume()
+                    await asyncio.wait_for(sound.wait(), 5)
+                await asyncio.sleep(0.3)
+            with wave.open(str(path)):  # closed by the block: a whole WAV
+                pass
+            with self.assertRaises(ZeroDivisionError):
+                async with call.recording(part), call.playing(hiss, loop=True):
+                    await asyncio.sleep(0.3)
+                    1 / 0  # noqa: B018 - an error inside the blocks
+            self.assertGreater(self.channels(part)[1], 0.2)
+            ref = call.ref
+            endpoint = self.phone._endpoint
+            left = await self.phone._run(lambda: len(endpoint.calls[ref].plays))
+            self.assertEqual(left, 0)
+            async with call.playing(hiss, loop=True) as sound:
+                await call.hangup()
+                await asyncio.wait_for(sound.wait(), 5)  # the call ends a loop
+        (_, sent), _ = self.channels(path)
+        loud = [level > 300 for level in sent]
+        runs = [(on, len(list(run))) for on, run in itertools.groupby(loud)]
+        self.assertEqual([on for on, _ in runs], [False, True, False, True, False])
+        self.assertGreater(runs[2][1], 6)  # the pause is silence
+        # one second in all: from the start again it would be 1.5
+        self.assertAlmostEqual(runs[1][1] + runs[3][1], 10, delta=3)
 
     async def test_recording_from_the_settings_and_the_default(self):
         hiss = save_wav(self.folder / "noise.wav", noise(10))
