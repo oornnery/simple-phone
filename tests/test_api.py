@@ -5,6 +5,7 @@ import copy
 import dataclasses
 import errno
 import inspect
+import itertools
 import json
 import re
 import socket
@@ -745,6 +746,23 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
             again.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
             async with phone.call(again.uri) as second:  # the phone still works
                 self.assertEqual(second.state, "CONFIRMED")
+            self.assertEqual(phone.errors, [])
+
+    async def test_an_account_reopens_while_it_is_still_closing(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            alice = await phone.account(user="1002")
+            bob = await phone.account(user="1003")
+            # a range in use is never given again, even after a close
+            _, again = await asyncio.gather(alice.close(), phone.account(user="1002"))
+            ranges = sorted(
+                (p.settings.rtp_port, p.settings.rtp_port + p.settings.rtp_range)
+                for p in (phone, bob, again)
+            )
+            for (_, end), (start, _) in itertools.pairwise(ranges):
+                self.assertGreater(start, end)
+            again.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+            async with phone.call(again.uri):
+                pass
             self.assertEqual(phone.errors, [])
 
 

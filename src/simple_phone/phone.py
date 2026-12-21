@@ -82,6 +82,7 @@ class AsyncPhone(PhoneEvents):
         self.errors = []  # exceptions raised by handlers
         self._hub: _Hub | None = None
         self._owner = True
+        self._closing = None  # set while an account closes
         self._handlers = []  # (event type, filters, function)
         self._incoming = asyncio.Queue()
         self._listeners = []  # (queue, types) of events()
@@ -143,6 +144,10 @@ class AsyncPhone(PhoneEvents):
         every account. An account from phone.account(): end its calls,
         unregister and free its SIP port; the other accounts go on."""
         if self._hub is not None and not self._owner:
+            if self._closing is not None:  # already closing: wait for it
+                await self._closing.wait()
+                return
+            self._closing = asyncio.Event()
             try:
                 await self._run(self._endpoint.close_account, self.account_id)
             except PhoneError:
@@ -150,6 +155,7 @@ class AsyncPhone(PhoneEvents):
             finally:
                 self._hub.phones.pop(self.account_id, None)
                 self._hub, self.registered = None, False
+                self._closing.set()
             return
         hub, self._hub = self._hub, None
         if hub is None:
@@ -194,6 +200,9 @@ class AsyncPhone(PhoneEvents):
             stt=self.stt,
             tts=self.tts,
         )
+        closing = getattr(hub.phones.get(other.account_id), "_closing", None)
+        if closing is not None:  # the same account, still closing: reopen after
+            await closing.wait()
         if other.account_id in hub.phones:
             raise PhoneError(f"Duplicate account_id: {other.account_id}")
         other._hub, other._owner = hub, False

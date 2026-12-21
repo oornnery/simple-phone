@@ -4,6 +4,11 @@
 
 - PJSIP 2.18 (from 2.17). It fixes the use after free of a deleted `AudioMediaPlayer`'s EOF callback (pjsip/pjproject#5045), so simple-phone's own workaround, `detachPlayerEof`, is gone. 2.18 also fixes 49 security issues, makes the parallel conference bridge the default, and makes the number of PJSUA transports configurable: `config_site.h` sets it to 64, one per account, instead of patching PJSIP's header. Its DTLS-SRTP certificate uses an EC key; simple-phone does not use DTLS-SRTP.
 
+## 0.1.29
+
+- `THIRD_PARTY_NOTICES.md` no longer lists G.722.1: the codec was never in the wheels (PJSIP leaves it off, because Poly licenses it under its own agreement).
+- Fixed: `phone.account()` with the id of an account whose `close()` had not finished raised "Duplicate account_id". It now waits for that close.
+
 ## 0.1.28
 
 - 0.1.27 was tagged but not published: a test failed on the macOS runner. Its changes, below, ship in this version.

@@ -21,7 +21,13 @@
 - Bug: the Linux wheels were built without TLS and `--check` stopped them → a static libcrypto needs `-ldl`, which glibc 2.28 keeps apart → `LIBS` in `build_pjsip.sh`; the check itself.
 - Did: first part of phase 4 of RFC 0001: `tests/test_signalling.py` (lost, repeated and late SIP messages, from a bare socket instead of SIPp: no new program, and it runs on every system), `scripts/stress.py` and `scripts/player_eof.cpp`, a minimal PJSUA2 program for the player's use after free.
 - Checked: the 5 signalling tests pass; `stress.py` with 5 calls passes, 60 calls not run yet; `player_eof` crashed in `AudioMediaPlayer::eof_cb` (gdb).
-- Left: publish 0.1.27 once PR 3 is green. Phase 4: run the 60-call stress in CI, try examples 13 (tkinter) and 14 (voice agent) and list them in the README, report the player bug to PJSIP (the owner decides), release 0.1.28.
+- Did: examples 13 (tkinter softphone) and 14 (voice agent), on the public API only.
+- Checked: 14 with scripted STT and TTS (greeting, three turns, goodbye; no models downloaded); 13 with a fake `tkinter` that presses the buttons (dial, DTMF, hang up, incoming, answer): the window itself was never drawn, Tk is missing here.
+- Checked: `stress.py` in CI: 60 of 60 calls good in both rounds, about 110% of a core, closed in 1.1 s.
+- Did: 0.1.28 published (15 wheels on PyPI); 0.1.27 was tagged but stopped by a macOS test and never published. Why the test: the runner records longer than 2 s under load; the CANCEL once reached the caller's trace after its report (cause not found, the test waits up to 2 s for it).
+- Bug: `phone.account()` with the id of an account still closing raised "Duplicate account_id" (seen by Sonare) → the hub kept the account until the close ended → `account()` waits for that close; `test_an_account_reopens_while_it_is_still_closing`.
+- Checked: G.722.1 is not in the wheels: `PJMEDIA_HAS_G7221_CODEC` is 0 in PJSIP 2.17, `g7221.o` compiles empty and `capabilities().codecs` has no G7221. The owner decided to keep it out, since Poly asks for an agreement of its own; `THIRD_PARTY_NOTICES.md` listed it by mistake.
+- Left: report the player bug to PJSIP with `scripts/player_eof.cpp` (the owner decides). Find why a CANCEL can reach the trace after the report.
 - Left: twice, closing a phone took over 15 s inside `libDestroy()`, then ended by itself; once the next test could not open a phone. Cause unknown: 800 open, call and close cycles under load did not reproduce it. The engine now warns with the place where PJSIP is.
 - Left: G.722.1 is compiled into the wheels and Polycom licenses its patents under its own (royalty-free) agreement: the owner should decide whether to keep that codec.
 
