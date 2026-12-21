@@ -2,6 +2,8 @@
 
 ## 2026-12-21
 
+- RFC: 0002 (accepted), Android and iOS wheels. Android first, iOS decided later; mobile wheels do not block a release at first and stay off PyPI until the Android audio is final.
+- Left: phase 0 of RFC 0002, a `cp314-android_x86_64` wheel built on a branch in CI and one call on the emulator.
 - Did: 0.1.31 and 0.1.32 published (15 wheels each on PyPI).
 - Bug: `onRegState` read `regStatusText`, which only names the status code, and dropped `prm.reason`, where PJSIP puts the cause of a REGISTER that got no response → read the callback's own parameter before the account's summary → `test_a_refused_certificate_is_the_reason_of_the_failed_register`.
 - Did: `playing()` on the phone and the call (pause, resume, wait), `call.recording()` and accounts as `async with` blocks. Why: Sonare asked for pause and resume, and the user did not want `asyncio.create_task(phone.play(...))` in their code. A pause unlinks the player from the bridge, which then stops reading the file. `account()` stays a coroutine (`async with await`), so `create_task(phone.account(...))` still works.
