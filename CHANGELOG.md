@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.33
 
 - A REGISTER that got no response says why: `RegistrationFailed.reason` and `AsyncPhone.Registration.reason` carry PJSIP's cause, e.g. `SSL certificate verification error (PJSIP_TLS_ECERTVERIF)`, where they used to say only `Service Unavailable`. The code is still 503.
 
