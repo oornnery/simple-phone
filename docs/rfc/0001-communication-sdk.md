@@ -137,7 +137,7 @@ Legend: **Exists** (implemented and tested), **Partial** (implemented, with a ga
 | Remove the `_hub.early` access from Vebrz Phone | Not checked: the repository is not on this machine |
 | Replace `winsound` with `phone.play()` | Not checked, for the same reason |
 | SIP ports in the Windows firewall | Open. The docs warn; nobody checked |
-| `AudioMediaPlayer` teardown | Worked around in 0.1.21 (`detachPlayerEof`). The defect is still in PJSIP |
+| `AudioMediaPlayer` teardown | Fixed in PJSIP 2.18 (pjsip/pjproject#5045); the workaround (`detachPlayerEof`) is gone |
 | Minimal reproduction for a PJSIP issue | Open. Only a Python stress script exists, outside the repository |
 | Null ALSA in pre-push | **Cause found.** The tests' null configuration does not define `ctl.hw`; on a machine with a sound card PJSIP opens `hw:0` and fails. Adding `ctl.hw { @args [ CARD ] @args.CARD { type string } type hw card $CARD }` makes `simple-phone devices` work here. Still to apply in `tests/test_cli.py` |
 | macOS wheels | In progress: PR 1 (`dev` → `main`), arm64, waiting for its first CI |

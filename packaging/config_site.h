@@ -4,6 +4,7 @@
 #define PJ_SSL_SOCK_IMP          PJ_SSL_SOCK_IMP_SCHANNEL
 #endif
 #define PJSUA_MAX_ACC            64     /* upstream default: 8   */
+#define PJSUA_MAX_TRANSPORTS     64     /* upstream default: 8; one per account (pjsua2_extra.i) */
 #define PJSUA_MAX_CALLS          128    /* upstream default: 4   */
 #define PJSUA_MAX_PLAYERS        128    /* upstream default: 32  */
 #define PJSUA_MAX_RECORDERS      128    /* upstream default: 32  */

@@ -9,7 +9,7 @@
 
 *[Português](README.pt-BR.md)*
 
-A SIP phone for testing calls, as a command and as a Python library. PJSIP 2.17 ships compiled inside the wheel, so there is nothing to build.
+A SIP phone for testing calls, as a command and as a Python library. PJSIP 2.18 ships compiled inside the wheel, so there is nothing to build.
 
 ## Install
 

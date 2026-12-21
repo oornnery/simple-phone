@@ -41,7 +41,7 @@ Asterisk runs on the host network, so SIP and RTP need no port mapping. `ASTERIS
 
 | Variable | Default | Use |
 |---|---|---|
-| `PJSIP_VERSION` | `2.17` | Tag to build |
+| `PJSIP_VERSION` | `2.18` | Tag to build |
 | `PJSIP_PREFIX` | `build/pjsip` | Where the static libraries go |
 | `PJSIP_SRC` | `build/pjproject` | PJPROJECT checkout |
 | `PJSIP_TLS` | `1` | `0` builds without TLS, and without OpenSSL |

@@ -82,31 +82,6 @@ pj::IntVector streamXr(long long stream, bool peer)
 %{
 #include <pjsua-lib/pjsua_internal.h>
 
-static pj_status_t simple_phone_no_event(pjmedia_event *, void *)
-{
-    return PJ_SUCCESS;
-}
-%}
-
-%inline %{
-// AudioMediaPlayer gives its WAV port an EOF callback that holds `this`, and
-// never takes it back. The bridge removes ports asynchronously, so the port
-// can still reach its end (every loop) after the player is deleted: the
-// pjmedia event thread then calls into freed memory. Call this with the
-// player's bridge slot before deleting the player.
-void detachPlayerEof(int slot)
-{
-    for (unsigned i = 0; i < PJ_ARRAY_SIZE(pjsua_var.player); ++i) {
-        pjmedia_port *port = pjsua_var.player[i].port;
-        if (port && (int)pjsua_var.player[i].slot == slot)
-            pjmedia_wav_player_set_eof_cb2(port, port->port_data.pdata, NULL);
-    }
-    // Matches no subscriber: it only waits for a callback still running.
-    pjmedia_event_unsubscribe(NULL, &simple_phone_no_event, NULL, NULL);
-}
-%}
-
-%{
 static pj_bool_t simple_phone_user_is(const pjsua_acc *acc, const pjsip_uri *uri)
 {
     const pjsip_sip_uri *sip;

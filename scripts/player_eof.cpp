@@ -4,6 +4,7 @@
 // ~AudioMediaPlayer() never takes it back. The conference bridge removes the
 // port later, from its clock, so a looping WAV can still reach its end after
 // the player is gone: eof_cb then calls onEof2() on freed memory.
+// PJSIP 2.18 fixed it (pjsip/pjproject#5045): this program checks a new version.
 //
 // operator delete below fills the memory instead of giving it back, so the
 // late callback crashes every time instead of now and then.

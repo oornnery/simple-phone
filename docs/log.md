@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-21
+
+- Did: PJSIP 2.17 → 2.18. Upstream fixed the `AudioMediaPlayer` EOF use after free (pjsip/pjproject#5045), so `detachPlayerEof` and `drop_player` are gone; players are deleted with `destroy_native`. 2.18 makes the transport array configurable (`PJSUA_MAX_TRANSPORTS`), so `config_site.h` sets 64 instead of `build_pjsip.sh`/`.ps1` patching `pjsua_internal.h`. Bundled libSRTP is still 2.5.0.
+- Checked: `build_pjsip.sh` builds 2.18 with TLS; `check.sh` (128 + 21 tests), `test.sh --native` (5) and `test_asterisk.py` (8) pass on Linux; `scripts/player_eof.cpp` against 2.18 ran 3000 players 3 times without a crash (2.17 crashed in 2 of 3). The 60-call stress, Windows and macOS: only CI.
+
 ## 2026-12-20
 
 - Did: the rest of phase 1 of RFC 0001. Cancellation: `_run()` shields the engine job and takes an `undo`, so a cancelled `dial`, `play`, `audio` or `account` leaves nothing native behind and a cancelled `hangup` still hangs up. Sync `Phone.play(loop=True)` returns a future. Return annotations on every public method. The settings table in `docs/api.md`, with `configure()` taking every setting a call reads at start. `THIRD_PARTY_NOTICES.md` in the wheels.

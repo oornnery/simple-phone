@@ -47,4 +47,4 @@ Breaking any of these crashes the process:
 
 ## Building
 
-`scripts/build_pjsip.sh` builds PJSIP 2.17 as static PIC libraries, with the limits in `packaging/config_site.h` (128 calls, 64 accounts, players, recorders and buddies), without video, with a static OpenSSL for TLS (Windows uses Schannel, its own). It then generates the SWIG wrapper into `_native/`. `setup.py` compiles that wrapper and links it against the static libraries, so the wheel needs nothing from the system except `libasound.so.2`.
+`scripts/build_pjsip.sh` builds PJSIP 2.18 as static PIC libraries, with the limits in `packaging/config_site.h` (128 calls, 64 accounts, players, recorders and buddies), without video, with a static OpenSSL for TLS (Windows uses Schannel, its own). It then generates the SWIG wrapper into `_native/`. `setup.py` compiles that wrapper and links it against the static libraries, so the wheel needs nothing from the system except `libasound.so.2`.

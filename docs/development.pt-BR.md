@@ -41,7 +41,7 @@ O Asterisk roda na rede do host, então SIP e RTP não precisam de mapeamento de
 
 | Variável | Padrão | Uso |
 |---|---|---|
-| `PJSIP_VERSION` | `2.17` | Tag a compilar |
+| `PJSIP_VERSION` | `2.18` | Tag a compilar |
 | `PJSIP_PREFIX` | `build/pjsip` | Onde ficam as bibliotecas estáticas |
 | `PJSIP_SRC` | `build/pjproject` | Checkout do PJPROJECT |
 | `PJSIP_TLS` | `1` | `0` compila sem TLS e sem OpenSSL |

@@ -611,7 +611,7 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
         async with AsyncPhone(local("1001", "a", 46000)) as phone:
             found = await phone.capabilities()
         self.assertEqual(found.platform, sys.platform)
-        self.assertTrue(found.pjsip_version.startswith("2.17"), found.pjsip_version)
+        self.assertTrue(found.pjsip_version.startswith("2.18"), found.pjsip_version)
         self.assertEqual(
             (found.max_calls, found.max_accounts), (MAX_CALLS, MAX_ACCOUNTS)
         )

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Static PIC PJSIP + Python-independent SWIG wrapper.
-# PJSIP_VERSION=2.17; PJSIP_TLS=1|0; PJSIP_JOBS=<parallel make jobs>
+# PJSIP_VERSION=2.18; PJSIP_TLS=1|0; PJSIP_JOBS=<parallel make jobs>
 # OPENSSL_VERSION=3.5.10 (LTS), built static into the prefix when TLS is on.
 # PJSIP_PREFIX=<repo>/build/pjsip; PJSIP_SRC=<repo>/build/pjproject
 # --check only validates existing outputs; it never downloads or compiles.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${PJSIP_VERSION:-2.17}"
+VERSION="${PJSIP_VERSION:-2.18}"
 PREFIX="${PJSIP_PREFIX:-$ROOT/build/pjsip}"
 SRC="${PJSIP_SRC:-$ROOT/build/pjproject}"
 OUT="$ROOT/src/simple_phone/_native"
@@ -120,11 +120,6 @@ if [[ -f "$SRC/build.mak" ]]; then
     make -C "$SRC" distclean
 fi
 cp "$ROOT/packaging/config_site.h" "$SRC/pjlib/include/pj/config_site.h"
-# PJSUA keeps 8 transports; each account has its own (see pjsua2_extra.i).
-sed -i.orig 's/pjsua_transport_data tpdata\[8\];/pjsua_transport_data tpdata[PJSUA_MAX_ACC];/' \
-    "$SRC/pjsip/include/pjsua-lib/pjsua_internal.h"  # -i.orig: GNU and BSD sed
-rm -f "$SRC/pjsip/include/pjsua-lib/pjsua_internal.h.orig"
-grep -q "tpdata\[PJSUA_MAX_ACC\]" "$SRC/pjsip/include/pjsua-lib/pjsua_internal.h"
 cd "$SRC"
 ./configure --prefix="$PREFIX" --disable-video "${SSL_ARGS[@]}" \
     CFLAGS="-O2 -fPIC -DNDEBUG" CXXFLAGS="-O2 -fPIC -DNDEBUG"

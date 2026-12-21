@@ -4,7 +4,7 @@ Notes for coding agents (and people) working in this repository.
 
 ## What this is
 
-`simple-phone`: a SIP test phone. The Python package bundles PJSUA2 (PJSIP 2.17), compiled into the wheel, and adds an async API (`AsyncPhone`, `Call`, typed events) and a command (`simple-phone`). It targets Linux x86_64, Windows x64 and macOS arm64, Python 3.11 to 3.15. Keep the code valid on 3.11: ruff targets py311, and newer APIs need a version check. The license is GPL-2.0-or-later, because PJSIP is linked in.
+`simple-phone`: a SIP test phone. The Python package bundles PJSUA2 (PJSIP 2.18), compiled into the wheel, and adds an async API (`AsyncPhone`, `Call`, typed events) and a command (`simple-phone`). It targets Linux x86_64, Windows x64 and macOS arm64, Python 3.11 to 3.15. Keep the code valid on 3.11: ruff targets py311, and newer APIs need a version check. The license is GPL-2.0-or-later, because PJSIP is linked in.
 
 Read [docs/architecture.md](docs/architecture.md) before changing anything under `src/simple_phone/core/`. The public API is described in [docs/api.md](docs/api.md) and the command in [docs/cli.md](docs/cli.md); update them, and their `.pt-BR.md` copies, with the code. `skills/simple-phone/` is the skill that teaches an agent to use the library: copy `docs/api.md` and `docs/cli.md` into its `references/` (`check.sh` fails when they differ), and update `SKILL.md` when a pattern or a gotcha changes.
 

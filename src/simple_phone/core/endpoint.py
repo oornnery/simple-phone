@@ -18,7 +18,7 @@ from ..events import CallEvents as C
 from ..events import PhoneEvents as P
 from ..models import Report
 from .account import Account
-from .call import Call, add_headers, drop_player
+from .call import Call, add_headers, destroy_native
 from .config import (
     DEVICES,
     MAX_ACCOUNTS,
@@ -411,7 +411,7 @@ class Endpoint:
             return
         with contextlib.suppress(pj.Error):
             player.stopTransmit(self.lib.audDevManager().getPlaybackDevMedia())
-        drop_player(player)
+        destroy_native(player)
         self.setup_audio()  # back to the null device when nothing needs it
 
     def configure(self, changes, account_id=None):

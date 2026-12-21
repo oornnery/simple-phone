@@ -9,7 +9,7 @@
 
 *[English](README.md)*
 
-Telefone SIP para testar chamadas, como comando e como biblioteca Python. O PJSIP 2.17 já vem compilado dentro do wheel, então não há nada para compilar.
+Telefone SIP para testar chamadas, como comando e como biblioteca Python. O PJSIP 2.18 já vem compilado dentro do wheel, então não há nada para compilar.
 
 ## Instalar
 

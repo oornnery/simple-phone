@@ -1,9 +1,9 @@
 # Windows: PJSIP with MSBuild and the SWIG wrapper, like scripts/build_pjsip.sh.
 # Release-Dynamic links the C runtime as a DLL (/MD), as Python does.
-#   PJSIP_VERSION=2.17  PJSIP_SRC=<repo>\build\pjproject  SWIG=swig
+#   PJSIP_VERSION=2.18  PJSIP_SRC=<repo>\build\pjproject  SWIG=swig
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = if ($env:PJSIP_VERSION) { $env:PJSIP_VERSION } else { "2.17" }
+$Version = if ($env:PJSIP_VERSION) { $env:PJSIP_VERSION } else { "2.18" }
 $Src = if ($env:PJSIP_SRC) { $env:PJSIP_SRC } else { Join-Path $Root "build\pjproject" }
 $Swig = if ($env:SWIG) { $env:SWIG } else { "swig" }
 $Out = Join-Path $Root "src\simple_phone\_native"
@@ -13,10 +13,6 @@ if (-not (Test-Path $Src)) {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 Copy-Item (Join-Path $Root "packaging\config_site.h") (Join-Path $Src "pjlib\include\pj\config_site.h")
-# PJSUA keeps 8 transports; each account has its own (see pjsua2_extra.i).
-$Internal = Join-Path $Src "pjsip\include\pjsua-lib\pjsua_internal.h"
-(Get-Content $Internal) -replace 'tpdata\[8\];', 'tpdata[PJSUA_MAX_ACC];' | Set-Content $Internal
-if (-not (Select-String -Path $Internal -SimpleMatch "tpdata[PJSUA_MAX_ACC]" -Quiet)) { exit 1 }
 
 $VsWhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
 $MsBuild = & $VsWhere -latest -products * -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
