@@ -181,7 +181,7 @@ Manual, on a real device, because CI cannot: the microphone and the speaker, ech
 | 1. Android wheel (1 to 2 weeks **[U]**) | Android wheels for both ABIs on PyPI, tested on the emulator; OpenSL audio; TLS; Sonare installs it with Briefcase and makes a call with the app open | Phase 0 green. An Android phone for the manual check |
 | 2. Android audio (about a week **[U]**) | The JNI back end with the JVM pointer; the app-side recipe (mode, permission, routing, network change) written in `docs/` and in the skill | Sonare running on a phone |
 | 3. iOS wheel (1 to 2 weeks **[U]**) | iOS wheels (device and simulator), Apple TLS, tested on the simulator; "no sound device" in the API | A Mac, an Apple developer account, an iPhone |
-| 4. Background (not sized) | Push parameters at registration if needed; fast cold start measured | A decision on the push gateway, which is Sonare's and the server's |
+| 4. Background on Android (not sized) | What the library owes a foreground service: a registration that survives the background, fast cold start, both measured on a phone; the app-side recipe | Sonare with a foreground service, which is app code |
 
 The smallest useful first step is phase 0: it costs nothing but CI time, releases nothing, and turns most of the **[U]** marks of the build into facts. Android comes before iOS because it can be built and tested on Linux, where the project is developed, and needs no paid account.
 
@@ -193,15 +193,17 @@ The smallest useful first step is phase 0: it costs nothing but CI time, release
 - **Money and hardware.** An Apple developer account, a Mac, an iPhone and an Android phone **[U: prices]**.
 - **Licence.** The package is GPL-2.0-or-later because PJSIP is linked in. An app built on it is GPL too. Whether Apple's App Store terms accept a GPL app is disputed, and PJSIP sells a commercial licence for this case **[U: not read today; needs a real answer before iOS work starts]**.
 
-### Open questions for the user
+### The user's answers (2026-12-21)
 
-1. Is Android enough for the first year, with iOS decided later? iOS needs a Mac, a paid account, CallKit and push before it is useful, and has the licence question.
-2. Does Sonare need to receive calls while closed? If yes, a push gateway and app code outside Python are needed on both systems, and that is mostly Sonare's work. If "calls while the app is open" is enough at first, phases 1 and 2 are the whole job.
-3. Which PBX or provider will the phones register to, and does it support push (RFC 8599) or only plain registration?
-4. Is Sonare to be published in the stores, or installed directly (an `.apk`, TestFlight)? The stores bring the GPL question on iOS and the 16 KB and target-API rules on Android.
-5. May a phone job fail a release, or should phone wheels be optional until they have been stable for a few releases?
-6. Should phone wheels go to PyPI from the first release, or stay as workflow artifacts (installed by Sonare with `--find-links`) until phase 2 is done?
-7. Is there an Android phone, and later a Mac and an iPhone, to run the manual checklist on?
+1. **Android first; iOS is decided later.** Phases 0 to 2 and the Android half of phase 4 are the plan. Phase 3 waits for a new decision.
+2. **Sonare must receive calls while it is closed.** So phase 4 is part of the plan, not an extra.
+3. **Any PBX or provider: it has to be universal.** The plan therefore cannot count on the server sending a push (RFC 8599). What follows from it:
+   - Android: a foreground service keeps the process and its registration alive, with any server and no push, at a cost in battery. This is the first way to deliver "calls while closed" there, and it is the app's code. How long a registration survives Doze, and which transport and keep-alive it needs **[U]**: measured in phase 4 on the real phone.
+   - iOS: no such way exists. A universal answer there needs a server of Sonare's own between the phone and the PBX, which holds the registration and sends the push. That is a product of its own and a reason more to decide iOS later.
+4. **The stores: not decided, perhaps.** Nothing in phases 0 to 2 depends on it. The 16 KB flags go in from the start, so the Play Store stays possible. The GPL question for the App Store stays open with iOS.
+5. **Left to the author: the phone jobs do not block a release at first.** They run on every pull request and show red when they fail, but a desktop release is published anyway. After three releases in a row with the phone jobs green, they become required like the others.
+6. **Left to the author: no phone wheels on PyPI at first.** Until phase 2 is done they are artifacts of the workflow, which Sonare installs from a folder (`--find-links`). A wheel on PyPI cannot be replaced, only yanked, and the first ones carry a deprecated audio back end. From phase 2 on they are published with the others.
+7. **Devices.** An Android phone is at hand for the manual checklist. An iPhone can be borrowed; no Mac was mentioned, and phase 3 needs one.
 
 ## Alternatives
 
