@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.29
 
 - `THIRD_PARTY_NOTICES.md` no longer lists G.722.1: the codec was never in the wheels (PJSIP leaves it off, because Poly licenses it under its own agreement).
 - Fixed: `phone.account()` with the id of an account whose `close()` had not finished raised "Duplicate account_id". It now waits for that close.
