@@ -238,6 +238,9 @@ async with phone.playing("toque.wav", loop=True) as toque:  # toca durante o blo
     await call.answered()
 # fora do bloco o som já parou, também depois de um erro
 
+async with call.playing("aviso.wav", start=12.5) as aviso:  # a partir de 12,5 s
+    segundos = aviso.position()  # o ponto do arquivo agora, com erro de uns 0,1 s
+
 async with call.playing("musica.wav") as musica:  # o mesmo, enviado ao outro lado
     await musica.wait()  # até tocar tudo, ou a chamada acabar
 

@@ -246,9 +246,10 @@ class Call(CallEvents):
             await sound.wait()
 
     @contextlib.asynccontextmanager
-    async def playing(self, path, loop=False) -> AsyncGenerator[Playback]:
-        """play() during the `async with` block, which goes on meanwhile. The
-        sound stops with the block or the call; pause() and resume() it."""
+    async def playing(self, path, loop=False, start=0.0) -> AsyncGenerator[Playback]:
+        """play() during the `async with` block, which goes on meanwhile, from
+        `start` seconds into the file. The sound stops with the block or the
+        call; pause() and resume() it, and ask its position()."""
 
         async def set_paused(token, paused):
             await self._do(Native.pause_play, token, paused, live=False)
@@ -257,8 +258,8 @@ class Call(CallEvents):
             if self.report is None:
                 await self._do(Native.stop_play, token, live=False)
 
-        start = partial(self._do, Native.play, str(path), loop, undo=Native.stop_play)
-        async with playing(path, loop, start, set_paused, stop) as sound:
+        open_ = partial(self._do, Native.play, str(path), loop, undo=Native.stop_play)
+        async with playing(path, loop, start, open_, set_paused, stop) as sound:
             over = asyncio.ensure_future(self.ended())
             over.add_done_callback(lambda _: sound._end())
             try:

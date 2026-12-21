@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `phone.playing()` and `call.playing()` take `start=`, the seconds into the file where the sound begins, and the sound has `sound.position()`, the seconds it is at, counted by its own clock (right to about a tenth of a second). To go back a little after an interruption, read the position and open the sound again with `start=`.
+
 ## 0.1.33
 
 - A REGISTER that got no response says why: `RegistrationFailed.reason` and `AsyncPhone.Registration.reason` carry PJSIP's cause, e.g. `SSL certificate verification error (PJSIP_TLS_ECERTVERIF)`, where they used to say only `Service Unavailable`. The code is still 503.

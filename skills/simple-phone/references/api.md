@@ -241,6 +241,9 @@ async with phone.playing("ring.wav", loop=True) as ring:  # plays during the blo
 async with call.playing("music.wav") as music:  # the same, sent to the far end
     await music.wait()  # until it has played, or the call ends
 
+async with call.playing("prompt.wav", start=12.5) as prompt:  # from 12.5 s in
+    seconds = prompt.position()  # where in the file it is now, to about 0.1 s
+
 async with call.recording("part.wav", mix="both"):  # record() for a block
     ...  # after it the file is complete
 

@@ -79,10 +79,12 @@ class Stream:
 class Playback:
     """A sound that is playing, from phone.playing() or call.playing()."""
 
-    def __init__(self, seconds, set_paused):
+    def __init__(self, seconds, set_paused, start=0.0, length=math.inf):
         self.paused = False
         self._seconds = seconds  # of sound still to play
         self._set_paused = set_paused
+        # seconds into the file, and since when it has been playing from there
+        self._at, self._since, self._length = start, None, length
         self._loop, self._changed = asyncio.get_running_loop(), asyncio.Event()
         self._over = False
         self._error: BaseException | None = None
@@ -95,6 +97,14 @@ class Playback:
 
     def resume(self) -> None:
         self._set(False)
+
+    def position(self) -> float:
+        """Where in the file the sound is, in seconds, by this object's clock:
+        right to about a tenth of a second. After it stops, where it stopped."""
+        at, since = self._at, self._since
+        if since is not None:
+            at += self._loop.time() - since
+        return at % self._length if math.isinf(self._seconds) else min(at, self._length)
 
     async def wait(self) -> None:
         """Return when it has played to the end, pauses included, or when
@@ -126,30 +136,42 @@ class Playback:
                     await self._set_paused(not paused)
                     paused = not paused
                 started = self._loop.time()
+                self._since = None if paused else started
                 endless = paused or math.isinf(self._seconds)
-                with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(
-                        self._changed.wait(), None if endless else self._seconds
-                    )
-                if not paused:
-                    self._seconds -= self._loop.time() - started
+                try:
+                    with contextlib.suppress(asyncio.TimeoutError):
+                        await asyncio.wait_for(
+                            self._changed.wait(), None if endless else self._seconds
+                        )
+                finally:  # also when the block ends and cancels this task
+                    if not paused:
+                        played = self._loop.time() - started
+                        self._seconds -= played
+                        self._at, self._since = self._at + played, None
         except PhoneError as error:
             self._error = error
 
 
 @contextlib.asynccontextmanager
-async def playing(path, loop, start, set_paused, stop) -> AsyncGenerator[Playback]:
-    """What phone.playing() and call.playing() share. `start()` opens the WAV,
-    paused, and returns a token for `set_paused(token, paused)` and `stop(token)`."""
+async def playing(
+    path, loop, start, open_, set_paused, stop
+) -> AsyncGenerator[Playback]:
+    """What phone.playing() and call.playing() share. `open_(sample)` opens the
+    WAV there, paused, and returns a token for `set_paused(token, paused)` and
+    `stop(token)`."""
     with wave.open(str(path), "rb") as audio:
-        seconds = audio.getnframes() / audio.getframerate()
-    token = await start()
+        rate, channels = audio.getframerate(), audio.getnchannels()
+        seconds = audio.getnframes() / rate
+    if not 0 <= start <= seconds:
+        raise ValueError(f"start={start} is outside the {seconds:.3f} s of {path}")
+
+    # PJSIP counts the samples of every channel: a frame is `channels` of them
+    token = await open_(int(start * rate) * channels)
     sound = None
     try:
         await set_paused(token, False)
-        sound = Playback(
-            math.inf if loop else seconds + 0.2, partial(set_paused, token)
-        )
+        left = math.inf if loop else seconds - start + 0.2
+        sound = Playback(left, partial(set_paused, token), start, seconds)
         yield sound
         sound._check()
     finally:

@@ -296,6 +296,8 @@ async def main():
         assert time.monotonic() - started > 1.9
         async with phone.playing(path, loop=True):
             await asyncio.sleep(0.7)  # longer than the file
+        async with phone.playing(path, start=0.3) as sound:
+            assert 0.25 < sound.position() < 0.5
         assert await phone._run(lambda: len(phone._endpoint.local_players)) == 0
         ring = asyncio.create_task(phone.play(path, loop=True))
         await asyncio.sleep(1.2)

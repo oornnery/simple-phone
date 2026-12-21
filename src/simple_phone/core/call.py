@@ -648,13 +648,15 @@ class Call(pj.Call):
 
     # -- extra audio into the call (e.g. text-to-speech) --
 
-    def play(self, path, loop=False):
-        """A WAV to send, mixed with the call's media. Returns a token;
-        pause_play(token, False) starts it."""
+    def play(self, path, loop=False, start=0):
+        """A WAV to send, mixed with the call's media, from sample `start`.
+        Returns a token; pause_play(token, False) starts it."""
         player = pj.AudioMediaPlayer()
         player.createPlayer(str(path), 0 if loop else pj.PJMEDIA_FILE_NO_LOOP)
         token = next(_tokens)
         self.plays[token] = player
+        if start:
+            player.setPos(start)
         return token
 
     def pause_play(self, token, paused):

@@ -391,14 +391,16 @@ class Endpoint:
             for key, value in values.items():
                 setattr(config, key, value)
 
-    def play_local(self, path, loop=False):
-        """A WAV for the playback device the calls use. Returns a token;
-        pause_local(token, False) starts it."""
+    def play_local(self, path, loop=False, start=0):
+        """A WAV for the playback device the calls use, from sample `start`.
+        Returns a token; pause_local(token, False) starts it."""
         player = pj.AudioMediaPlayer()
         player.createPlayer(path, 0 if loop else pj.PJMEDIA_FILE_NO_LOOP)
         token = next(self._local_tokens)
         self.local_players[token] = player
         try:
+            if start:
+                player.setPos(start)
             self.setup_audio()
         except pj.Error:
             self.stop_local(token)

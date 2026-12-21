@@ -963,6 +963,33 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         # one second in all: from the start again it would be 1.5
         self.assertAlmostEqual(runs[1][1] + runs[3][1], 10, delta=3)
 
+    async def test_playing_starts_at_a_point_and_tells_its_position(self):
+        await self.answer_with()  # silent
+        hiss = save_wav(self.folder / "two.wav", noise(2))
+        async with self.phone.call(self.other.uri) as call:
+            for outside in (-0.1, 2.5):
+                with self.assertRaises(ValueError):
+                    async with call.playing(hiss, start=outside):
+                        pass
+            started = asyncio.get_running_loop().time()
+            async with call.playing(hiss, start=1.5) as sound:
+                self.assertAlmostEqual(sound.position(), 1.5, delta=0.15)
+                await asyncio.sleep(0.2)
+                sound.pause()
+                await asyncio.sleep(0.1)  # the pause reaches the engine
+                paused_at = sound.position()
+                self.assertAlmostEqual(paused_at, 1.7, delta=0.2)
+                await asyncio.sleep(0.3)
+                self.assertEqual(sound.position(), paused_at)
+                sound.resume()
+                await asyncio.wait_for(sound.wait(), 5)
+            self.assertAlmostEqual(sound.position(), 2, delta=0.1)  # the end
+            # half a second of sound and the pause, not the two of the file
+            self.assertLess(asyncio.get_running_loop().time() - started, 1.6)
+            async with call.playing(hiss, loop=True, start=1.9) as sound:
+                await asyncio.sleep(0.4)
+                self.assertLess(sound.position(), 1)  # went round
+
     async def test_recording_from_the_settings_and_the_default(self):
         hiss = save_wav(self.folder / "noise.wav", noise(10))
         await self.answer_with(media="wav", wav=str(hiss))

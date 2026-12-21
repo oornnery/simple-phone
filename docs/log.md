@@ -2,6 +2,10 @@
 
 ## 2026-12-21
 
+- Did: `playing()` takes `start=` and the sound has `position()` (issue 8). Why: IVR tests with long prompts, and going back a little after an interruption.
+- Checked: `scripts/check.sh` (135 unit with 8 skipped, 21 CLI).
+- Bug: PJSIP's `getPos()` is wrong in the last buffer of a file after `setPos()` (it returns the offset inside the 4000-byte buffer) → the position comes from the Playback's own clock, not from PJSIP → `test_phone_play_on_the_speaker` asks it 0.2 s from the end of a file.
+- Left: issues and the board at https://github.com/users/oornnery/projects/7 hold what is pending.
 - RFC: 0002 (accepted), Android and iOS wheels. Android first, iOS decided later; mobile wheels do not block a release at first and stay off PyPI until the Android audio is final.
 - Left: phase 0 of RFC 0002, a `cp314-android_x86_64` wheel built on a branch in CI and one call on the emulator.
 - Did: 0.1.31 and 0.1.32 published (15 wheels each on PyPI).

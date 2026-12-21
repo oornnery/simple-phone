@@ -147,6 +147,10 @@ async with phone.playing(
     "ring.wav", loop=True
 ) as ring:  # during the block; also call.playing()
     ring.pause()  # and resume(): no await, any thread; `await ring.wait()` for the end
+async with call.playing(
+    "prompt.wav", start=12.5
+) as prompt:  # from 12.5 s into the file
+    seconds = prompt.position()  # no await; right to about 0.1 s
 async with call.recording("part.wav", mix="both"):  # complete after the block
     ...
 async with await phone.account(user="1002") as far:  # closed after the block
