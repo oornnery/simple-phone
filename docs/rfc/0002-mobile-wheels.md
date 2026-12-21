@@ -1,6 +1,6 @@
 # 0002: Android and iOS wheels
 
-- Status: draft
+- Status: accepted
 - Date: 2026-12-21
 
 ## Context
