@@ -748,6 +748,12 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(second.state, "CONFIRMED")
             self.assertEqual(phone.errors, [])
 
+    async def test_a_closed_phone_is_not_registered(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            other = await phone.account(local("1002", "b", 46200))
+            phone.registered = other.registered = True  # as a registrar would
+        self.assertEqual((phone.registered, other.registered), (False, False))
+
     async def test_an_account_reopens_while_it_is_still_closing(self):
         async with AsyncPhone(local("1001", "a", 46000)) as phone:
             alice = await phone.account(user="1002")

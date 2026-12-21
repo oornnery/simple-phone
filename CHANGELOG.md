@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `phone.registered` stayed `True` after the phone that opened PJSIP was closed, although it had unregistered.
+
 ## 0.1.31
 
 - `simple-phone[stt,tts]` installs on Python 3.15 instead of failing: there the extras bring nothing, because onnxruntime has no wheel for it yet, and `WhisperSTT` and `PiperTTS` say so when used.

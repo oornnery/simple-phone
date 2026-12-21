@@ -163,6 +163,8 @@ class AsyncPhone(PhoneEvents):
         await asyncio.to_thread(hub.engine.stop)
         await asyncio.sleep(0)  # deliver the last events
         hub.unsubscribe()
+        for phone in hub.phones.values():
+            phone.registered = False
 
     async def _ready(self):
         if self.settings.register and self.settings.auto_register:
