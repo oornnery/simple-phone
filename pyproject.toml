@@ -29,9 +29,10 @@ classifiers = [
 simple-phone = "simple_phone.cli:main"
 
 [project.optional-dependencies]
-# simple_phone.media engines
-stt = ["faster-whisper>=1.0"]
-tts = ["piper-tts>=1.3"]
+# simple_phone.media engines. Both need onnxruntime, which has no wheel for
+# Python 3.15 yet: without the marker the whole install fails there.
+stt = ["faster-whisper>=1.0; python_version < '3.15'"]
+tts = ["piper-tts>=1.3; python_version < '3.15'"]
 
 [dependency-groups]
 dev = [

@@ -214,6 +214,16 @@ async def _pieces(call, segmenter):
         yield pcm
 
 
+def missing_engine(name, extra):
+    """The error for a speech engine that is not installed."""
+    if sys.version_info >= (3, 15):  # the extras install nothing here
+        return RuntimeError(
+            f"{name} needs Python 3.14 or older: onnxruntime, which it depends"
+            " on, has no wheel for 3.15 yet"
+        )
+    return RuntimeError(f"{name} is not installed: pip install 'simple-phone[{extra}]'")
+
+
 class WhisperSTT:
     """Local speech-to-text, Whisper models via faster-whisper (pip install 'simple-phone[stt]').
 
@@ -240,9 +250,7 @@ class WhisperSTT:
             try:
                 from faster_whisper import WhisperModel
             except ImportError as exc:
-                raise RuntimeError(
-                    "WhisperSTT needs faster-whisper: pip install 'simple-phone[stt]'"
-                ) from exc
+                raise missing_engine("WhisperSTT", "stt") from exc
             self.model = WhisperModel(
                 self.model_name, device=self.device, **self.options
             )
@@ -297,9 +305,7 @@ class PiperTTS:
                 from piper import PiperVoice
                 from piper.download_voices import download_voice
             except ImportError as exc:
-                raise RuntimeError(
-                    "PiperTTS needs Piper: pip install 'simple-phone[tts]'"
-                ) from exc
+                raise missing_engine("PiperTTS", "tts") from exc
             model = Path(self.voice_name)
             if model.suffix != ".onnx":
                 model = self.voices_dir / f"{self.voice_name}.onnx"

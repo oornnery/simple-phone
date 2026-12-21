@@ -3,9 +3,19 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest import mock
 
 from simple_phone import AsyncPhone, Settings
-from simple_phone.media import AudioFrame, Segmenter, noise, rms, save_wav, silence
+from simple_phone.media import (
+    AudioFrame,
+    PiperTTS,
+    Segmenter,
+    WhisperSTT,
+    noise,
+    rms,
+    save_wav,
+    silence,
+)
 
 RATE, FRAME = 8000, 320  # FRAME: bytes in 20 ms
 
@@ -33,6 +43,19 @@ class FlushTest(unittest.TestCase):
             self.assertIsNone(segmenter.feed(audio[i : i + FRAME]))
         self.assertAlmostEqual(len(segmenter.flush()) / 2 / RATE, 0.6, delta=0.03)
         self.assertIsNone(segmenter.flush())
+
+
+class MissingEngineTest(unittest.TestCase):
+    def test_the_error_says_how_to_get_the_engine_or_why_it_cannot_be(self):
+        gone = mock.patch.dict("sys.modules", {"faster_whisper": None, "piper": None})
+        for engine, extra in ((WhisperSTT(), "stt"), (PiperTTS(), "tts")):
+            for version, expected in (
+                ((3, 14), rf"simple-phone\[{extra}\]"),
+                ((3, 15), "Python 3.14 or older"),
+            ):
+                python = mock.patch("simple_phone.media.sys.version_info", version)
+                with self.subTest(extra=extra, version=version), gone, python:
+                    self.assertRaisesRegex(RuntimeError, expected, engine._load)
 
 
 class FakeTTS:

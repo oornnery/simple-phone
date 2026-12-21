@@ -2,6 +2,8 @@
 
 ## 2026-12-21
 
+- Did: 0.1.29 and 0.1.30 published (15 wheels each on PyPI); 0.1.30 carries PJSIP 2.18, green in CI on the three systems with the 60-call stress.
+- Did: the `stt` and `tts` extras carry `python_version < '3.15'`, and the engines say why they are missing there. Why: Sonare runs on 3.15 and its install failed; of their dependencies only onnxruntime (1.32.0) has no cp315 wheel. Remove the marker when it has one.
 - Did: PJSIP 2.17 → 2.18. Upstream fixed the `AudioMediaPlayer` EOF use after free (pjsip/pjproject#5045), so `detachPlayerEof` and `drop_player` are gone; players are deleted with `destroy_native`. 2.18 makes the transport array configurable (`PJSUA_MAX_TRANSPORTS`), so `config_site.h` sets 64 instead of `build_pjsip.sh`/`.ps1` patching `pjsua_internal.h`. Bundled libSRTP is still 2.5.0.
 - Checked: `build_pjsip.sh` builds 2.18 with TLS; `check.sh` (128 + 21 tests), `test.sh --native` (5) and `test_asterisk.py` (8) pass on Linux; `scripts/player_eof.cpp` against 2.18 ran 3000 players 3 times without a crash (2.17 crashed in 2 of 3). The 60-call stress, Windows and macOS: only CI.
 
