@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.30
 
 - PJSIP 2.18 (from 2.17). It fixes the use after free of a deleted `AudioMediaPlayer`'s EOF callback (pjsip/pjproject#5045), so simple-phone's own workaround, `detachPlayerEof`, is gone. 2.18 also fixes 49 security issues, makes the parallel conference bridge the default, and makes the number of PJSUA transports configurable: `config_site.h` sets it to 64, one per account, instead of patching PJSIP's header. Its DTLS-SRTP certificate uses an EC key; simple-phone does not use DTLS-SRTP.
 
