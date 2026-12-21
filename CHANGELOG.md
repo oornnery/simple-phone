@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.32
 
 - `async with phone.playing(path, loop=False) as sound:` and `call.playing(...)` play a WAV while the block runs, with no task of your own, and stop it after the block, also on an error. `sound.pause()` and `sound.resume()` keep the place in the file and work from any thread; `await sound.wait()` waits for the end. `play()` is unchanged.
 - `async with call.recording(path, mix=...)` records for the block: the file is complete after it.
