@@ -9,7 +9,7 @@ from pathlib import Path
 
 from test_api import local, until
 
-from simple_phone import AsyncPhone, Call, CallFailed, Limits
+from simple_phone import AsyncPhone, Call, CallFailed, Limits, RegistrationFailed
 from simple_phone.core.sdp import keep_codecs
 
 
@@ -93,6 +93,23 @@ class NetworkTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(CallFailed) as refused:
             await self.talk(wary, secure.uri)
         self.assertIn("ECERTVERIF", str(refused.exception))
+
+    @unittest.skipIf(sys.platform == "win32", "Windows' own store, not a CA file")
+    async def test_a_refused_certificate_is_the_reason_of_the_failed_register(self):
+        if not (await self.phone.capabilities()).tls:
+            self.skipTest("this build has no TLS")
+        tls = tls_settings()
+        secure = await self.phone.account(user="1003", **tls)
+        with self.assertRaises(RegistrationFailed) as refused:
+            await self.phone.account(
+                user="1004",
+                register=True,
+                port=secure.settings.local_port,
+                register_retry=0,
+                **{**tls, "tls_ca_file": ""},
+            )
+        self.assertEqual(refused.exception.code, 503)
+        self.assertIn("ECERTVERIF", refused.exception.reason)
 
     async def test_codecs_of_each_account_and_call(self):
         other = await self.answering("1002", codec="G722,PCMU")

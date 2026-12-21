@@ -79,7 +79,9 @@ class Account(pj.Account):
         info = self.getInfo()
         code = int(info.regStatus)
         self.registered = bool(info.regIsActive)
-        reason, active = info.regStatusText, self.registered
+        # prm.reason says why when no response came (a refused certificate,
+        # a name that does not resolve); regStatusText only names the code.
+        reason, active = prm.reason or info.regStatusText, self.registered
         self.endpoint.emit(
             P.Registration,
             code=code,

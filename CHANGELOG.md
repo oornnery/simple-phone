@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A REGISTER that got no response says why: `RegistrationFailed.reason` and `AsyncPhone.Registration.reason` carry PJSIP's cause, e.g. `SSL certificate verification error (PJSIP_TLS_ECERTVERIF)`, where they used to say only `Service Unavailable`. The code is still 503.
+
 ## 0.1.32
 
 - `async with phone.playing(path, loop=False) as sound:` and `call.playing(...)` play a WAV while the block runs, with no task of your own, and stop it after the block, also on an error. `sound.pause()` and `sound.resume()` keep the place in the file and work from any thread; `await sound.wait()` waits for the end. `play()` is unchanged.

@@ -350,7 +350,7 @@ Todo erro da biblioteca é um `PhoneError`. Capture a subclasse, ou compare `err
 | `PoolTimeout` (também um `WaitTimeout`) | `capacity` | Nenhuma vaga de `Limits.max_calls` a tempo |
 | `MediaError` | `media` | Codec, arquivo WAV, ponte de conferência, stream |
 | `DeviceError` (um `MediaError`) | `device` | Placa de som: dispositivo inexistente, não abre |
-| `RegistrationFailed` | `registration` | REGISTER recusado; `code` e `reason` |
+| `RegistrationFailed` | `registration` | REGISTER recusado; `code` e `reason`. Sem resposta o código é 503 e `reason` é a causa dada pelo PJSIP, como um certificado TLS recusado |
 | `AuthFailed` (um `RegistrationFailed`) | `auth` | REGISTER recusado com 401, 403 ou 407 |
 | `CallFailed` | `call` | A chamada terminou antes do que você esperava; `code` e `reason` |
 | `CallEnded` | `ended` | Uma ação numa chamada que já acabou |

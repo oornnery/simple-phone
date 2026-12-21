@@ -2,6 +2,8 @@
 
 ## 2026-12-21
 
+- Did: 0.1.31 and 0.1.32 published (15 wheels each on PyPI).
+- Bug: `onRegState` read `regStatusText`, which only names the status code, and dropped `prm.reason`, where PJSIP puts the cause of a REGISTER that got no response → read the callback's own parameter before the account's summary → `test_a_refused_certificate_is_the_reason_of_the_failed_register`.
 - Did: `playing()` on the phone and the call (pause, resume, wait), `call.recording()` and accounts as `async with` blocks. Why: Sonare asked for pause and resume, and the user did not want `asyncio.create_task(phone.play(...))` in their code. A pause unlinks the player from the bridge, which then stops reading the file. `account()` stays a coroutine (`async with await`), so `create_task(phone.account(...))` still works.
 - Checked: against a public SIP server (Mizu), over UDP and behind NAT: REGISTER and unREGISTER, an IVR, a call between two accounts with a paused and resumed `play()`, DTMF both ways, BYE from the far end, CANCEL (487) and a 486.
 - Bug: `close()` cleared `registered` only for accounts of `phone.account()` → state has to be reset on every path of a close → `test_a_closed_phone_is_not_registered`.

@@ -346,7 +346,7 @@ Every error of the library is a `PhoneError`. Catch the subclass, or compare `er
 | `PoolTimeout` (also a `WaitTimeout`) | `capacity` | No free slot of `Limits.max_calls` in time |
 | `MediaError` | `media` | Codec, WAV file, conference bridge, stream |
 | `DeviceError` (a `MediaError`) | `device` | Sound card: no such device, cannot open |
-| `RegistrationFailed` | `registration` | REGISTER refused; `code` and `reason` |
+| `RegistrationFailed` | `registration` | REGISTER refused; `code` and `reason`. Without a response the code is 503 and `reason` is PJSIP's cause, such as a refused TLS certificate |
 | `AuthFailed` (a `RegistrationFailed`) | `auth` | REGISTER refused with 401, 403 or 407 |
 | `CallFailed` | `call` | The call ended before what you waited for; `code` and `reason` |
 | `CallEnded` | `ended` | An action on a call that is over |
