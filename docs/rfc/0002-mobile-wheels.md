@@ -111,7 +111,7 @@ Add Android and iOS as build targets of the same package, in phases. The first p
 `pyproject.toml` and `release.yml`:
 
 - `[tool.cibuildwheel.android]` and `[tool.cibuildwheel.ios]` tables: `build = "cp313-* cp314-* cp315-*"`, `archs`, `before-all`, `xbuild-tools`, and a test command in the `python -m` form.
-- Four more matrix entries, because the platform is a command-line choice: `ubuntu-24.04` with `--platform android` and `macos-15` with `--platform ios`. The changelog of 3.1.4 says iOS needed `macos-14` then; whether `macos-15` works now **[U]**.
+- Two more matrix entries, because the platform is a command-line choice: `ubuntu-24.04` with `--platform android` and `macos-15` with `--platform ios`. The changelog of 3.1.4 says iOS needed `macos-14` then; whether `macos-15` works now **[U]**.
 - `scripts/check_package.py` learns the new tags. The classifiers gain Android and iOS.
 - A release grows from 15 wheels to 27 (3 Pythons x 2 ABIs on Android, 3 x 2 on iOS).
 
@@ -187,7 +187,7 @@ The smallest useful first step is phase 0: it costs nothing but CI time, release
 
 ### Costs
 
-- **CI time.** Two more native builds of PJSIP per target on every pull request, plus the emulator and the simulator. macOS minutes are the expensive ones on a private repository **[U: GitHub's current rates]**.
+- **CI time.** Four more native builds of PJSIP (one per target) on every pull request, plus the emulator and the simulator. macOS minutes are the expensive ones on a private repository **[U: GitHub's current rates]**.
 - **Release size and risk.** 27 wheels in place of 15; one more way for a release to fail. A phone job that fails blocks the release, as Windows does today, unless it is made optional at first.
 - **Maintenance.** Two more systems where a PJSIP upgrade can break, with a binding upstream does not test there. The NDK, Xcode and the store rules move every year.
 - **Money and hardware.** An Apple developer account, a Mac, an iPhone and an Android phone **[U: prices]**.
