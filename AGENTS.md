@@ -53,6 +53,7 @@ Run Python with `.venv/bin/python`, not `uv run`. `uv run` may rebuild the nativ
 - A PJSUA buddy holds one subscription: presence or dialog (BLF), not both.
 - PJSUA offers `m=text` on every call by default. The core turns it off unless `Settings.text` is set.
 - `hold()` and `unhold()` wait for the re-INVITE answer. Calling `unhold()` before that fails with `PJ_EINVALIDOP`.
+- PJSIP reports a call we hang up as DISCONNECTED at once and finishes the signalling afterwards: a CANCEL sent before the 100 arrived, its 200, the 487 and the ACK reach the trace after `Call.Ended`.
 - A REGISTER 401 or 407 that reaches `onRegState` is final. PJSUA answers the challenge itself.
 - SWIG returns a field whose C type it does not know (e.g. `AudioDevInfo.id`, a `pjmedia_aud_dev_index`) as an opaque pointer. Read only fields that come back as Python values. CI has no sound card: `tests/test_cli.py` runs the audio-device paths on ALSA null devices.
 

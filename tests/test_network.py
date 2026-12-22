@@ -160,8 +160,8 @@ class NetworkTest(unittest.IsolatedAsyncioTestCase):
         incoming = await quiet.incoming(timeout=5)
         report = await call.hangup()
         self.assertEqual((report.answered, report.code), (False, 487))
-        # shortcut: on the macOS runner the CANCEL once reached the trace after
-        # the report; the far end got it, so it was sent. Cause not found.
+        # hung up before the 100, PJSIP ends the call first and sends the
+        # CANCEL afterwards: it reaches the trace after the report
         await until(lambda: "CANCEL" in call.trace.flow(), timeout=2)
         self.assertEqual((await incoming.ended(timeout=5)).end_reason, "cancelled")
 

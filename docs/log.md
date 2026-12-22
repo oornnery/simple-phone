@@ -2,6 +2,10 @@
 
 ## 2026-12-21
 
+- Did: the warning of a slow close carries PJSIP's last 20 log lines (issue 9). Why: it said only that PJSIP was inside `libDestroy()`, not at which step.
+- Did: the docs, the skill and AGENTS.md say that the trace of a call we hang up gets its last messages after the call has ended (issue 10).
+- Bug: the CANCEL "late" in the trace, thought to be a macOS oddity (issue 10) → 105 of 150 cancelled calls on Linux show it: hung up before the 100, PJSIP reports DISCONNECTED at once and sends the CANCEL afterwards → a test that reads the trace of a call just hung up waits for the message; `test_cancel_before_the_answer`.
+- Left: the cause of the slow close (issue 9) is still unknown; it did not happen again.
 - Did: `playing()` takes `start=` and the sound has `position()` (issue 8). Why: IVR tests with long prompts, and going back a little after an interruption.
 - Checked: `scripts/check.sh` (135 unit with 8 skipped, 21 CLI).
 - Bug: PJSIP's `getPos()` is wrong in the last buffer of a file after `setPos()` (it returns the offset inside the 4000-byte buffer) → the position comes from the Playback's own clock, not from PJSIP → `test_phone_play_on_the_speaker` asks it 0.2 s from the end of a file.

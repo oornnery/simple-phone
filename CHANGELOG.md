@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The warning of a close that takes more than 15 s now ends with PJSIP's last log lines, which say at what step it is.
+- Documented: the trace of a call you hang up can get its last messages (a `CANCEL`, its `487` and `ACK`) a moment after the call has ended.
 - `phone.playing()` and `call.playing()` take `start=`, the seconds into the file where the sound begins, and the sound has `sound.position()`, the seconds it is at, counted by its own clock (right to about a tenth of a second). To go back a little after an interruption, read the position and open the sound again with `start=`.
 
 ## 0.1.33

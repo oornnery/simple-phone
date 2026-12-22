@@ -290,6 +290,8 @@ Os dois arquivos saem sem senhas e chaves: respostas Digest, credenciais Basic e
 
 A captura é reconstruída a partir do log do PJSIP, não tirada da rede, e diz isso no cabeçalho: os horários são os do log, cada mensagem vira um pacote UDP mesmo quando foi por TCP ou TLS, não há RTP, e uma mensagem acima de 4000 bytes sai cortada. Use `tcpdump` quando precisar provar o que passou na rede.
 
+O trace pode crescer por um instante depois que a chamada acabou. O PJSIP encerra na hora a chamada que você desliga e troca as últimas mensagens depois: um `hangup()` que vem antes do `100 Trying` devolve o relatório primeiro, e o `CANCEL`, o `200` dele, o `487` e o `ACK` chegam ao `call.trace` alguns milissegundos mais tarde. Espere um instante (`await asyncio.sleep(0.2)`) antes de salvar o trace de uma chamada que você acabou de desligar.
+
 ### Detalhes dos streams
 
 O `report.raw` guarda o resto. `dtmf_received` lista cada dígito com `method` e `duration_ms` (`None` quando o fim de um dígito RFC 4733 se perdeu). `remote_offerer`, `connect_duration_ms` e `total_duration_ms` vêm do PJSUA. Cada entrada de `streams` tem, além dos contadores de `stats`:

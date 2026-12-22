@@ -290,6 +290,8 @@ Both files leave out passwords and keys: Digest responses, Basic and Bearer cred
 
 The capture is rebuilt from PJSIP's log, not taken from the wire, and says so in its header: times are those of the log, every message is written as one UDP packet even when it went over TCP or TLS, there is no RTP, and a message above 4000 bytes is cut short. Use `tcpdump` when you need proof of what was on the network.
 
+The trace can grow for a moment after the call has ended. PJSIP ends a call you hang up at once and exchanges the last messages afterwards: a `hangup()` that comes before the `100 Trying` returns its report first, and the `CANCEL`, its `200`, the `487` and the `ACK` reach `call.trace` some milliseconds later. Wait a moment (`await asyncio.sleep(0.2)`) before you save the trace of a call you have just hung up.
+
 ### Stream details
 
 `report.raw` holds the rest. `dtmf_received` lists each digit with `method` and `duration_ms` (`None` when the end of an RFC 4733 digit was lost). `remote_offerer`, `connect_duration_ms` and `total_duration_ms` come from PJSUA. Each entry of `streams` has, besides the counters of `stats`:
