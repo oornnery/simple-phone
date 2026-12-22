@@ -991,8 +991,9 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
                 sound.resume()
                 await asyncio.wait_for(sound.wait(), 5)
             self.assertAlmostEqual(sound.position(), 2, delta=0.1)  # the end
-            # half a second of sound and the pause, not the two of the file
-            self.assertLess(asyncio.get_running_loop().time() - started, 1.6)
+            # half a second of sound and the pause, not the two of the file:
+            # from its start that is 2.6 s, and a slow runner took 1.62
+            self.assertLess(asyncio.get_running_loop().time() - started, 2.2)
             async with call.playing(hiss, loop=True, start=1.9) as sound:
                 await asyncio.sleep(0.4)
                 self.assertLess(sound.position(), 1)  # went round
