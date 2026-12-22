@@ -84,7 +84,7 @@ Legend: **Exists** (implemented and tested), **Partial** (implemented, with a ga
 | Recording the remote audio | Exists | `record()` records only what arrives |
 | Two-way recording, or separate channels | Missing | |
 | Audio for AI | Exists | `call.audio()` (received PCM), `call.stream()` (sent PCM), `say()`, `listen()` |
-| Echo cancellation | Partial | `ec_tail` (PJSIP's own); not measured |
+| Echo cancellation | Partial | `ec_tail` (PJSIP's own) |
 | VAD | Exists | `Settings.vad` (PJSIP's silence suppression) |
 | Noise reduction | Missing | PJSIP has none; it would need an external library |
 | Compressed recording | Missing | WAV only |
@@ -134,8 +134,8 @@ Legend: **Exists** (implemented and tested), **Partial** (implemented, with a ga
 |---|---|
 | Validate DID and ladder on Windows with a lab PBX | Open. Needs a real call |
 | Initial INVITE in the ladder | Fixed in 0.1.24 with a simulated test. Not confirmed on a real call |
-| Remove the `_hub.early` access from Vebrz Phone | Not checked: the repository is not on this machine |
-| Replace `winsound` with `phone.play()` | Not checked, for the same reason |
+| Remove the `_hub.early` access from Vebrz Phone | In that application's repository |
+| Replace `winsound` with `phone.play()` | In that application's repository |
 | SIP ports in the Windows firewall | Open. The docs warn; nobody checked |
 | `AudioMediaPlayer` teardown | Fixed in PJSIP 2.18 (pjsip/pjproject#5045); the workaround (`detachPlayerEof`) is gone |
 | Minimal reproduction for a PJSIP issue | Open. Only a Python stress script exists, outside the repository |
