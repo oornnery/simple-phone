@@ -7,7 +7,7 @@ from simple_phone import AsyncPhone, Call, Phone, Settings, Limits, Timeouts
 from simple_phone import PhoneError, CallFailed, WaitTimeout, RegistrationFailed
 ```
 
-`AsyncPhone` é uma conta SIP. `Phone` tem os mesmos métodos sem `await`, num loop em thread própria. Uma `Call` vem de `phone.dial()`, `phone.call()`, `phone.incoming()` ou de um evento `Incoming`.
+`AsyncPhone` é uma conta SIP. `Phone` tem os mesmos métodos sem `await`, num loop em thread própria. Uma `Call` vem de `phone.dial()`, `phone.call()`, `phone.incoming()`, de um evento `Incoming` ou de um evento `Transferred`.
 
 ## Um telefone
 
@@ -115,6 +115,16 @@ call = await phone.incoming(timeout=60)
 await call.answer(media="echo")  # ou call.reject(486)
 ```
 
+Uma transferência abre uma chamada nova nos telefones que ela move: quem recebeu o REFER disca para o destino, e o destino recebe uma chamada que substitui a que ele tinha. Cada uma chega como `AsyncPhone.Transferred`, com a `call` nova e a `origin` de onde ela veio:
+
+```python
+@phone.on(AsyncPhone.Transferred)
+async def moved(event):
+    print(event.origin, "->", event.call, event.call.incoming)
+```
+
+A recebida já está atendida: não chame `answer()` nela.
+
 `await phone.dial_all(destinos, handler)` disca vários destinos dentro dos `Limits`, roda `await handler(call)` em cada um e devolve `[(destino, resultado)]`. O resultado de um destino que falha é a exceção.
 
 O que uma chamada faz:
@@ -183,6 +193,7 @@ event = await call.wait_for(Call.Sip, lambda e: e.message.code == 183, timeout=1
 | Evento do telefone | Campos |
 |---|---|
 | `AsyncPhone.Incoming` | `call`, `remote_uri` |
+| `AsyncPhone.Transferred` | `call` (a chamada que a transferência abriu), `origin` (a chamada de onde ela veio), `incoming` |
 | `AsyncPhone.Registration` | `code`, `reason`, `active`, `expires` (segundos concedidos) |
 | `AsyncPhone.Sip` | `message`, para REGISTER, OPTIONS e outras fora de chamada |
 | `AsyncPhone.Message`, `AsyncPhone.Typing` | `from_uri`, `body`; `from_uri`, `typing` |

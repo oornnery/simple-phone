@@ -131,6 +131,15 @@ class PhoneEvents:
         remote_uri: str
 
     @dataclass(kw_only=True)
+    class Transferred(PhoneEvent):
+        """A transfer started `call`: the outgoing call a REFER asked for, or
+        the incoming one (already answered) that replaces `origin`."""
+
+        incoming: bool
+        origin: Any = field(default=None, repr=False)  # the call it came from
+        origin_ref: str = field(default="", repr=False)
+
+    @dataclass(kw_only=True)
     class Registration(PhoneEvent):  # every REGISTER result
         code: int
         reason: str

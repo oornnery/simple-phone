@@ -19,7 +19,7 @@ Read the reference before you use a method or option this page does not show: th
 - `AsyncPhone` is one SIP account on one PJSIP endpoint. `async with phone:` starts PJSIP and registers (or raises `RegistrationFailed`); leaving it hangs up every call, unregisters and stops.
 - `Phone` is the same API without `await`, for scripts and notebooks.
 - One phone per process: PJSIP is a native singleton, and a second open `AsyncPhone` or `Phone` raises. More accounts go on the same phone with `phone.account(...)`; more endpoints need more processes. `await account.close()` removes one account and leaves the rest running.
-- A `Call` comes from `phone.dial()`, `phone.call()`, `phone.incoming()` or an `Incoming` event.
+- A `Call` comes from `phone.dial()`, `phone.call()`, `phone.incoming()`, an `Incoming` event, or a `Transferred` event (the call a transfer started on this phone; `event.origin` is the call it came from).
 - Everything that happens is a typed event (a dataclass): handle it with `@phone.on(Type, field=value)`, stream it with `async for e in phone.events(Type)` / `call.events(Type)`, or wait for one with `call.wait_for(Type, predicate, timeout=...)`.
 - After the call, `call.report` holds the result: `answered`, `code`, `connected_seconds`, `pdd_seconds`, `ended_by` (`local`, `remote`, `network`), `end_reason`, `mos`, `stats`, `amd`, and everything else in `report.raw`. `report.to_json()` writes it; `report.stats.metrics` says which side measured each value.
 

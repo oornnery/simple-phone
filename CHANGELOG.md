@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A transfer gives a `Call` to each call it starts: `AsyncPhone.Transferred` carries the new `call` and the `origin` it came from, on the phone that got the REFER (an outgoing call) and on the target (an incoming call that replaces the one it had). Those calls had no `Call`, so an application could not see them or hang them up.
+
 ## 0.1.34
 
 - The warning of a close that takes more than 15 s now ends with PJSIP's last log lines, which say at what step it is.

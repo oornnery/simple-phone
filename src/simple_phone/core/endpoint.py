@@ -749,12 +749,18 @@ class Endpoint:
             raise RuntimeError("NAT detection needs stun_servers")
         self.lib.natDetectType()
 
-    def child_call(self, parent):
+    def child_call(self, parent, incoming):
         """The Call for a call that a REFER or a Replaces starts from `parent`.
         PJSUA2 needs a new object; otherwise both calls share `parent`, and
         finish() deleting it leaves the other with a dangling pointer."""
         call = Call(self.accounts[parent.account_id], self)
         self.calls[call.ref] = call
+        self.emit(
+            P.Transferred,
+            incoming=incoming,
+            origin_ref=parent.ref,
+            **call.identity(),
+        )
         return call
 
     def offer(self, call):

@@ -404,14 +404,14 @@ class Call(pj.Call):
     def onCallTransferRequest(self, prm):
         accepted = self.config.accept_transfers
         if accepted:
-            prm.newCall = self.endpoint.child_call(self)
+            prm.newCall = self.endpoint.child_call(self, incoming=False)
             prm.opt.textCount = int(self.config.text)
         else:
             prm.statusCode = 603
         self.emit(C.TransferRequest, target=prm.dstUri, accepted=accepted)
 
     def onCallReplaceRequest(self, prm):
-        prm.newCall = self.endpoint.child_call(self)
+        prm.newCall = self.endpoint.child_call(self, incoming=True)
         prm.opt.textCount = int(self.config.text)
 
     def onCallRxText(self, prm):

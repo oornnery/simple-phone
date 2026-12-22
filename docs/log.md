@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-22
+
+- Bug: the calls a transfer starts (REFER, Replaces) had no `Call` in the API → the hub adopted a call only on `Incoming`, which neither emits → `child_call()` emits `Phone.Transferred` and the hub adopts on it; `test_conference_dump_duration_and_attended_transfer` hangs one up through its `Call`.
+- Checked: `scripts/check.sh` (136 unit with 8 skipped, 21 CLI).
+
 ## 2026-12-21
 
 - Did: the warning of a slow close carries PJSIP's last 20 log lines (issue 9). Why: it said only that PJSIP was inside `libDestroy()`, not at which step.

@@ -426,12 +426,32 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
         await to_b.conference(to_c)
         await to_b.conference(to_c, enabled=False)
 
+        moved = {}
+
+        @self.other.on(AsyncPhone.Transferred)
+        @third.on(AsyncPhone.Transferred)
+        async def keep(event):
+            moved[event.phone] = event
+
         await to_b.attended_transfer(to_c)
         status = await to_b.wait_for(Call.TransferStatus, lambda e: e.final)
         self.assertTrue(status.success, status)
         await to_c.ended(5)  # b's INVITE with Replaces took c's leg
         await to_b.hangup()  # the transferor leaves after the NOTIFY 200
         self.assertEqual(to_b.duration, to_b.report.connected_seconds)
+
+        # b and c each got a Call for the call the transfer started
+        out, into = moved[self.other], moved[third]
+        self.assertEqual(
+            (out.call.incoming, into.call.incoming), (False, True), (out, into)
+        )
+        self.assertEqual(out.origin.call_id, to_b.call_id)
+        self.assertEqual(into.origin.call_id, to_c.call_id)
+        await out.call.answered()
+        self.assertEqual(into.call.call_id, out.call.call_id)
+        await into.call.hangup()
+        await out.call.ended(5)
+        self.assertIsNotNone(into.call.report)
 
     async def test_hold_unhold_emit_and_session_options(self):
         third = await self.phone.account(

@@ -694,6 +694,11 @@ class _Hub:
                 phone._push(replace(event, phone=phone))
             return
         phone = phone or call.phone
+        if isinstance(event, PhoneEvents.Transferred):
+            origin = self.calls.get(event.origin_ref) or self.ended.get(
+                event.origin_ref
+            )
+            event = replace(event, origin=origin)
         if event.call_id and call.call_id is None:
             # with ICE the INVITE leaves after dial(), once the candidates are in
             self.claim(phone, call, event.call_id)
@@ -709,6 +714,9 @@ class _Hub:
         call = self.calls.get(event.ref) or self.ended.get(event.ref)
         if call is None and isinstance(event, PhoneEvents.Incoming) and phone:
             call = self.adopt(phone, event.ref, event.call_id)
+        if call is None and isinstance(event, PhoneEvents.Transferred) and phone:
+            call = self.calls[event.ref] = Call(phone, event.ref, event.incoming)
+            self.slots_changed.set()
         return call
 
     def _deliver(self, call, events):

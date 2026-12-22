@@ -30,7 +30,8 @@ E = TypeVar("E", bound=Event)  # wait_for(Call.Dtmf) returns a Call.Dtmf
 
 
 class Call(CallEvents):
-    """One call. Get it from phone.dial(), phone.call(), or Phone.Incoming."""
+    """One call. Get it from phone.dial(), phone.call(), Phone.Incoming, or
+    Phone.Transferred."""
 
     AUDIO_RATE = 8000  # call.audio(): 16-bit mono PCM, 20 ms frames
 
