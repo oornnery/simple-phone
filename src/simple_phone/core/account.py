@@ -5,6 +5,9 @@ from ..events import PhoneEvents as P
 from .call import Call, destroy_native
 
 ONLINE = {pj.PJSUA_BUDDY_STATUS_ONLINE: True, pj.PJSUA_BUDDY_STATUS_OFFLINE: False}
+# RPID (RFC 4480), as far as PJSIP goes
+ACTIVITIES = {"away": pj.PJRPID_ACTIVITY_AWAY, "busy": pj.PJRPID_ACTIVITY_BUSY}
+ACTIVITY_NAMES = {number: name for name, number in ACTIVITIES.items()}
 
 
 class Buddy(pj.Buddy):
@@ -28,6 +31,7 @@ class Buddy(pj.Buddy):
             online=ONLINE.get(status.status),
             status=status.statusText,
             note=status.note,
+            activity=ACTIVITY_NAMES.get(status.activity),
             account_id=self.account.account_id,
         )
 
@@ -62,8 +66,12 @@ class Account(pj.Account):
         for uri in list(self.buddies):
             self.unsubscribe(uri)
 
-    def set_presence(self, online=True, note=""):
+    def set_presence(self, online=True, note="", activity=None):
+        if activity is not None and activity not in ACTIVITIES:
+            raise ValueError(f"activity must be one of {', '.join(ACTIVITIES)}")
         status = pj.PresenceStatus()
+        if activity:
+            status.activity = ACTIVITIES[activity]
         status.status = (
             pj.PJSUA_BUDDY_STATUS_ONLINE if online else pj.PJSUA_BUDDY_STATUS_OFFLINE
         )

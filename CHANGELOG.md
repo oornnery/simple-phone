@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `set_presence(online, note, activity=None)` takes `"away"` or `"busy"`, sent as RPID (RFC 4480), and `AsyncPhone.Presence.activity` carries what the other side sent.
 - Fixed: when both ends held and resumed a call, the audio of an end often did not come back. PJSIP gave the new audio port the number of the old one, and the library took it for the same port.
 - Fixed: a sound of `call.playing()` or `call.play()` went silent for good after a hold. It now waits during the hold and goes on from the same place, and `position()` stands still meanwhile.
 

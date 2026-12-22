@@ -197,7 +197,7 @@ event = await call.wait_for(Call.Sip, lambda e: e.message.code == 183, timeout=1
 | `AsyncPhone.Registration` | `code`, `reason`, `active`, `expires` (segundos concedidos) |
 | `AsyncPhone.Sip` | `message`, para REGISTER, OPTIONS e outras fora de chamada |
 | `AsyncPhone.Message`, `AsyncPhone.Typing` | `from_uri`, `body`; `from_uri`, `typing` |
-| `AsyncPhone.Presence`, `AsyncPhone.DialogState` | `uri`, `online`, `note`; `uri`, `state` |
+| `AsyncPhone.Presence`, `AsyncPhone.DialogState` | `uri`, `online`, `note`, `activity` (`"away"`, `"busy"` ou `None`); `uri`, `state` |
 | `AsyncPhone.Mwi` | `waiting`, `body` |
 | `AsyncPhone.Rejected` | `code`, `reason`, `remote_uri` de um INVITE recusado antes de virar chamada |
 | `AsyncPhone.Response`, `AsyncPhone.Nat` | Resultados de `request()` e `nat_type()` |
@@ -222,6 +222,7 @@ Cada requisição recebe a própria resposta, associada pelo `request_id`, mesmo
 await phone.subscribe("1002")  # eventos Presence
 await phone.subscribe("1003", dialog=True)  # eventos DialogState (BLF) no lugar
 await phone.set_presence(True, "na mesa")
+await phone.set_presence(True, activity="busy")  # ou "away"; Presence.activity lá
 await phone.typing("1002")
 
 await phone.register()

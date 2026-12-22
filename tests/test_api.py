@@ -534,6 +534,12 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
             lambda: presence[-1].note == "in a meeting"
         )  # may follow a bare offline
         self.assertIs(presence[-1].online, False)
+        for activity in ("busy", "away", None):
+            await self.phone.set_presence(True, activity=activity)
+            await until(lambda: presence[-1].activity == activity)  # noqa: B023
+            self.assertTrue(presence[-1].online)
+        with self.assertRaises(ValueError):
+            await self.phone.set_presence(True, activity="asleep")
         await self.other.unsubscribe(self.phone.uri)
 
         typing = collect(self.other, AsyncPhone.Typing)

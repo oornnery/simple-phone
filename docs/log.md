@@ -6,6 +6,7 @@
 - Checked: `scripts/check.sh` (136 unit with 8 skipped, 21 CLI).
 - Did: the `.pcapng` of `trace.save()` read by `tshark`: 7 SIP messages of a local call, in order, none malformed (issue 11).
 - Bug: no audio after both ends hold and resume (issue 21) → the audio was wired only when the bridge port number changed, and PJSIP reuses numbers → `onStreamDestroyed` forgets the port, so the next one is always wired, and the old links are dropped; `test_the_audio_comes_back_after_both_ends_hold`.
+- Did: `set_presence(activity=)` and `Presence.activity`, "away" and "busy" (issue 24). Why: they had to go in the note, as text to guess back.
 - Bug: `playing()` silent after a hold (issue 22) → `wire()` did not connect the players of `play()` → the core keeps which plays are sounding and wires them; the Playback waits while the call's media is not active; `test_playing_goes_on_after_a_hold`.
 
 ## 2026-12-21

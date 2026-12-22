@@ -186,6 +186,7 @@ response = await phone.options("sip:1002@pbx.example.com")  # .code, .reason
 await phone.message("1002", "hello")
 await phone.request("NOTIFY", "1002", body, headers={"Event": "..."})
 await phone.subscribe("1002")  # Presence events; dialog=True for BLF
+await phone.set_presence(True, activity="busy")  # or "away"; Presence.activity there
 ```
 
 ## Things that surprise people

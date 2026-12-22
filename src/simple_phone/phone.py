@@ -414,9 +414,12 @@ class AsyncPhone(PhoneEvents):
     async def unsubscribe(self, target) -> None:
         await self._run(self._endpoint.unsubscribe, target, self.account_id)
 
-    async def set_presence(self, online=True, note="") -> None:
-        """What subscribers of this account see (Phone.Presence)."""
-        await self._run(self._endpoint.set_presence, online, note, self.account_id)
+    async def set_presence(self, online=True, note="", activity=None) -> None:
+        """What subscribers of this account see (Phone.Presence); `activity`
+        is "away", "busy" or None."""
+        await self._run(
+            self._endpoint.set_presence, online, note, activity, self.account_id
+        )
 
     async def typing(self, target, typing=True) -> None:
         """Tell `target` we are (not) typing a MESSAGE: Phone.Typing there."""

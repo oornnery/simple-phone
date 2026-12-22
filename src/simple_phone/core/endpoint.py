@@ -736,8 +736,8 @@ class Endpoint:
         account = self.account_for(account_id)
         account.unsubscribe(account.config.uri(target))
 
-    def set_presence(self, online=True, note="", account_id=None):
-        self.account_for(account_id).set_presence(online, note)
+    def set_presence(self, online=True, note="", activity=None, account_id=None):
+        self.account_for(account_id).set_presence(online, note, activity)
 
     def send_typing(self, target, typing=True, account_id=None):
         account = self.account_for(account_id)

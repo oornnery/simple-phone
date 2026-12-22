@@ -174,6 +174,7 @@ class PhoneEvents:
         online: bool | None  # None: unknown
         status: str  # "Online", "Busy"...
         note: str
+        activity: str | None = None  # "away", "busy"
 
     @dataclass(kw_only=True)
     class DialogState(PhoneEvent):  # BLF: phone.subscribe(uri, dialog=True)
