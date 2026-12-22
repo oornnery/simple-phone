@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.34
 
 - The warning of a close that takes more than 15 s now ends with PJSIP's last log lines, which say at what step it is.
 - Documented: the trace of a call you hang up can get its last messages (a `CANCEL`, its `487` and `ACK`) a moment after the call has ended.
