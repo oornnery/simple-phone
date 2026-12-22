@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import ctypes
 import gc
@@ -32,6 +33,7 @@ from .sdp import codec_names
 from .sip import dialog_state, parse_trace
 
 DEFAULT_CAPTURE, DEFAULT_PLAYBACK = -1, -2
+CLOSING_LINES = 20  # of PJSIP's log kept while it closes
 LOST_DIRECTION = {1: "capture", 2: "playback"}  # pjmedia_dir
 
 
@@ -84,6 +86,8 @@ class LogWriter(pj.LogWriter):
                     endpoint.emit(
                         P.DialogState, uri=uri, state=state, body=body, account_id=owner
                     )
+            if endpoint.closing is not None:
+                endpoint.closing.append(entry.msg.rstrip("\n"))
             if entry.level <= endpoint.config.log_level:
                 endpoint.emit(P.Log, level=entry.level, text=entry.msg.rstrip("\n"))
         except Exception:  # noqa: BLE001, S110 - boundary reports errors without stopping callbacks/workers
@@ -146,6 +150,7 @@ class Endpoint:
         self.local_players = {}  # token: AudioMediaPlayer on the speaker
         self._local_tokens = count(1)
         self.created = False
+        self.closing = None  # PJSIP's last log lines, once it is closing
         self.dialogs: dict[tuple[str, str], str | None] = {}
         self.dialing: str | None = None
 
@@ -270,6 +275,8 @@ class Endpoint:
     def __exit__(self, *exc):
         if not self.created:
             return
+        # what PJSIP says while it closes, for the warning of a slow close
+        self.closing = collections.deque(maxlen=CLOSING_LINES)
         try:
             # Each step runs in its own method so no local keeps a native
             # object alive past gc.collect().

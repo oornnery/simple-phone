@@ -92,8 +92,10 @@ class Engine:
             if self.thread.is_alive():  # no new phone can open until it ends
                 frame = sys._current_frames().get(self.thread.ident)
                 where = "".join(traceback.format_stack(frame)) if frame else ""
+                said = "\n".join(getattr(self.endpoint, "closing", None) or ())
                 warnings.warn(
-                    f"PJSIP is still closing after {timeout} s, at:\n{where}",
+                    f"PJSIP is still closing after {timeout} s, at:\n{where}"
+                    f"Its last lines:\n{said}",
                     RuntimeWarning,
                     stacklevel=2,
                 )

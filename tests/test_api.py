@@ -767,6 +767,13 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
             phone.registered = other.registered = True  # as a registrar would
         self.assertEqual((phone.registered, other.registered), (False, False))
 
+    async def test_a_slow_close_warns_with_what_pjsip_said(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            engine, endpoint = phone._hub.engine, phone._endpoint
+            with self.assertWarnsRegex(RuntimeWarning, "(?s)still closing.*last lines"):
+                engine.stop(timeout=0)  # does not wait: PJSIP is still closing
+        self.assertTrue(any("PJSUA destroyed" in line for line in endpoint.closing))
+
     async def test_an_account_reopens_while_it_is_still_closing(self):
         async with AsyncPhone(local("1001", "a", 46000)) as phone:
             alice = await phone.account(user="1002")
