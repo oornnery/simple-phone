@@ -141,6 +141,7 @@ class Engine:
             endpoint.reap()
             for call in list(endpoint.calls.values()):
                 call.poll_amd()
+                call.poll_tones()
             call = None
             now = time.monotonic()
             if now >= next_sample:

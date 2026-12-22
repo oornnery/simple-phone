@@ -295,6 +295,95 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("min_delay_ms", ours["jitter_buffer"])
         self.assertIsNotNone(call.report.raw["connect_duration_ms"])
 
+    async def test_each_digit_has_its_method_time_and_duration(self):
+        await self.answer_with_echo()
+        starts = collect(self.other, Call.Dtmf)
+        ends = collect(self.other, Call.DtmfEnded)
+        async with self.phone.call(self.other.uri) as call:
+            sent = collect(self.phone, Call.DtmfSent)
+            await call.dtmf("123")
+            await until(lambda: len(ends) == 3)
+            self.assertEqual([e.digit for e in sent], ["1", "2", "3"])
+            for ours, start, end in zip(sent, starts, ends, strict=True):
+                self.assertEqual((ours.digit, ours.method), (start.digit, "rfc4733"))
+                self.assertEqual((end.digit, end.method), (start.digit, "rfc4733"))
+                self.assertAlmostEqual(ours.at, start.at, delta=0.12)  # real pace
+                self.assertAlmostEqual(end.duration_ms, ours.duration_ms, delta=40)
+
+            await call.dtmf("45", method="info")
+            await until(lambda: len(ends) == 5)
+            for ours, end in zip(sent[3:], ends[3:], strict=True):
+                self.assertEqual((ours.digit, ours.method), (end.digit, "info"))
+                self.assertEqual(ours.duration_ms, end.duration_ms)
+
+            await call.dtmf("67", method="inband")
+            await until(lambda: len(sent) == 7)
+            self.assertEqual(sent[-1].method, "inband")
+            self.assertAlmostEqual(sent[6].at - sent[5].at, 0.2, delta=0.06)
+
+            await call.dtmf("89")  # hung up before the 9
+            await until(lambda: len(sent) == 8)
+        self.assertEqual(call.dtmf_sent, "12345678")
+        listed = [d["digit"] for d in call.report.raw["dtmf_sent"]]
+        self.assertEqual("".join(listed), "12345678")
+
+    async def test_a_digit_dropped_by_a_hold_is_not_reported_as_sent(self):
+        answered = []
+
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            answered.append(event.call)
+            await event.call.answer(media="echo")
+
+        async with self.phone.call(self.other.uri) as call:
+            far = answered[0]
+            await call.dtmf("123456")
+            await asyncio.sleep(0.6)
+            await call.hold()  # PJSIP drops the digits left with the stream
+            await call.unhold()
+            await asyncio.sleep(1)
+            self.assertIn(call.dtmf_sent, ("123", "1234"))
+            # The far end replaces its stream in the middle of a digit, and
+            # PJSIP may announce that digit again.
+            received = far.dtmf_received
+            self.assertEqual(set(received), set(call.dtmf_sent))
+            before = call.dtmf_sent
+            await far.hold()
+            await asyncio.sleep(0.2)
+            await call.dtmf("789")
+            await asyncio.sleep(0.5)
+            await far.unhold()
+            await asyncio.sleep(1)
+            self.assertEqual(call.dtmf_sent, before)
+            self.assertEqual(far.dtmf_received, received)
+
+    async def test_sent_digits_keep_the_real_pace_with_another_ptime(self):
+        await self.phone.close()
+        settings = replace(local("1001", "a", 46000), ptime=60)
+        async with AsyncPhone(settings) as phone:
+            other = await phone.account(user="1002")
+            other.on(AsyncPhone.Incoming)(lambda e: e.call.answer(media="echo"))
+            sent, starts = collect(phone, Call.DtmfSent), collect(other, Call.Dtmf)
+            async with phone.call(other.uri) as call:
+                await call.dtmf("123456")
+                await until(lambda: len(starts) == 6)
+        for ours, theirs in zip(sent, starts, strict=True):
+            self.assertAlmostEqual(ours.at, theirs.at, delta=0.12)
+
+    async def test_inband_digits_wait_during_a_hold(self):
+        await self.answer_with_echo()
+        async with self.phone.call(self.other.uri) as call:
+            await call.dtmf("123456", method="inband")
+            await asyncio.sleep(0.3)
+            await call.hold()
+            await asyncio.sleep(0.1)
+            held = call.dtmf_sent
+            self.assertLess(len(held), 6)
+            await asyncio.sleep(1)
+            self.assertEqual(call.dtmf_sent, held)
+            await call.unhold()
+            await until(lambda: call.dtmf_sent == "123456")
+
     async def test_rejected_call_raises_with_code(self):
         call = await self.phone.dial(self.other.uri)
         incoming = await self.other.incoming(timeout=5)

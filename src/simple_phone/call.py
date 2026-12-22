@@ -91,7 +91,7 @@ class Call(CallEvents):
 
     @property
     def dtmf_sent(self) -> str:
-        return "".join(e.digits for e in self.timeline if isinstance(e, self.DtmfSent))
+        return "".join(e.digit for e in self.timeline if isinstance(e, self.DtmfSent))
 
     @property
     def dtmf_received(self) -> str:
@@ -178,7 +178,8 @@ class Call(CallEvents):
 
     async def dtmf(self, digits, method="rfc4733") -> None:
         """Send DTMF: rfc4733 (RTP events), info (SIP INFO) or inband (tones
-        in the audio itself)."""
+        in the audio itself). Returns at once: the digits go out one after the
+        other, each with its Call.DtmfSent."""
         await self._do(Native.send_dtmf, digits, method)
 
     async def hold(self, timeout=None) -> CallEvents.MediaChanged:

@@ -133,7 +133,7 @@ O que uma chamada faz:
 |---|---|
 | `answer(code=200, **media)` | Atende. `answer(183)` inicia early media. `media="echo"`, `record="in.wav"` valem para esta chamada |
 | `reject(code=486)`, `hangup()` | Recusa; desliga e devolve o relatório |
-| `dtmf(digits, method="rfc4733")` | Envia DTMF. Métodos: `rfc4733`, `info`, `inband` |
+| `dtmf(digits, method="rfc4733")` | Envia DTMF. Métodos: `rfc4733`, `info`, `inband`. Retorna na hora; os dígitos saem um depois do outro, e desligar descarta os que faltam. Uma espera de qualquer lado também descarta os `rfc4733`; os `inband` esperam ela acabar |
 | `gather(length=None, timeout=5, finish_on="#")` | Coleta o DTMF recebido |
 | `hold()`, `unhold()` | Voltam quando o re-INVITE é respondido |
 | `transfer(target)`, `attended_transfer(outra)` | REFER; o andamento chega como `Call.TransferStatus` |
@@ -181,7 +181,9 @@ event = await call.wait_for(Call.Sip, lambda e: e.message.code == 183, timeout=1
 | `Call.StateChanged` | `state`, `code`, `reason` |
 | `Call.Answered`, `Call.Ended` | `Ended.report` |
 | `Call.Sip` | `message`: `method`, `code`, `headers`, `raw`, `direction` |
-| `Call.Dtmf`, `Call.DtmfSent` | `digit`, `method`; `digits`, `method` |
+| `Call.Dtmf` | Um dígito recebido, quando começa: `digit`, `method` (`rfc4733` ou `info`; tons dentro do áudio não são detectados) |
+| `Call.DtmfEnded` | O mesmo dígito, quando termina: `digit`, `method`, `duration_ms` (`None` quando o outro lado não diz ou o fim se perdeu) |
+| `Call.DtmfSent` | Cada dígito enviado, quando começa a sair: `digit`, `method`, `duration_ms` |
 | `Call.Stats` | `stats`: `codec`, `rx_packets`, `rx_loss_percent`, `jitter_ms`, `rtt_ms`, `mos` |
 | `Call.Amd` | `amd.result`, `amd.reason`, `amd.leading_silence_ms` |
 | `Call.MediaChanged` | `status`, `held` |
@@ -308,7 +310,7 @@ O trace pode crescer por um instante depois que a chamada acabou. O PJSIP encerr
 
 ### Detalhes dos streams
 
-O `report.raw` guarda o resto. `dtmf_received` lista cada dígito com `method` e `duration_ms` (`None` quando o fim de um dígito RFC 4733 se perdeu). `remote_offerer`, `connect_duration_ms` e `total_duration_ms` vêm do PJSUA. Cada entrada de `streams` tem, além dos contadores de `stats`:
+O `report.raw` guarda o resto. `dtmf_received` lista cada dígito com `method` e `duration_ms` (`None` quando o fim de um dígito RFC 4733 se perdeu), e `dtmf_sent` lista do mesmo jeito os que saíram. `remote_offerer`, `connect_duration_ms` e `total_duration_ms` vêm do PJSUA. Cada entrada de `streams` tem, além dos contadores de `stats`:
 
 | Campos | O quê |
 |---|---|

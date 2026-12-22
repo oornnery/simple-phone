@@ -133,7 +133,7 @@ What a call can do:
 |---|---|
 | `answer(code=200, **media)` | Answer. `answer(183)` starts early media. `media="echo"`, `record="in.wav"` apply to this call |
 | `reject(code=486)`, `hangup()` | Refuse; hang up and return the report |
-| `dtmf(digits, method="rfc4733")` | Send DTMF. Methods: `rfc4733`, `info`, `inband` |
+| `dtmf(digits, method="rfc4733")` | Send DTMF. Methods: `rfc4733`, `info`, `inband`. Returns at once; the digits go out one after the other, and a hang-up drops the ones left. A hold by either end drops the `rfc4733` ones too; `inband` ones wait for it to end |
 | `gather(length=None, timeout=5, finish_on="#")` | Collect DTMF received |
 | `hold()`, `unhold()` | Return when the re-INVITE is answered |
 | `transfer(target)`, `attended_transfer(other)` | REFER; progress arrives as `Call.TransferStatus` |
@@ -181,7 +181,9 @@ event = await call.wait_for(Call.Sip, lambda e: e.message.code == 183, timeout=1
 | `Call.StateChanged` | `state`, `code`, `reason` |
 | `Call.Answered`, `Call.Ended` | `Ended.report` |
 | `Call.Sip` | `message`: `method`, `code`, `headers`, `raw`, `direction` |
-| `Call.Dtmf`, `Call.DtmfSent` | `digit`, `method`; `digits`, `method` |
+| `Call.Dtmf` | A digit received, when it starts: `digit`, `method` (`rfc4733` or `info`; tones inside the audio are not detected) |
+| `Call.DtmfEnded` | The same digit, when it ends: `digit`, `method`, `duration_ms` (`None` when the far end does not say it or its end was lost) |
+| `Call.DtmfSent` | Each digit sent, when it starts to go out: `digit`, `method`, `duration_ms` |
 | `Call.Stats` | `stats`: `codec`, `rx_packets`, `rx_loss_percent`, `jitter_ms`, `rtt_ms`, `mos` |
 | `Call.Amd` | `amd.result`, `amd.reason`, `amd.leading_silence_ms` |
 | `Call.MediaChanged` | `status`, `held` |
@@ -308,7 +310,7 @@ The trace can grow for a moment after the call has ended. PJSIP ends a call you 
 
 ### Stream details
 
-`report.raw` holds the rest. `dtmf_received` lists each digit with `method` and `duration_ms` (`None` when the end of an RFC 4733 digit was lost). `remote_offerer`, `connect_duration_ms` and `total_duration_ms` come from PJSUA. Each entry of `streams` has, besides the counters of `stats`:
+`report.raw` holds the rest. `dtmf_received` lists each digit with `method` and `duration_ms` (`None` when the end of an RFC 4733 digit was lost), and `dtmf_sent` lists the ones that went out the same way. `remote_offerer`, `connect_duration_ms` and `total_duration_ms` come from PJSUA. Each entry of `streams` has, besides the counters of `stats`:
 
 | Fields | What |
 |---|---|

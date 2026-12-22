@@ -57,14 +57,21 @@ class CallEvents:
         message: SipMessage
 
     @dataclass(kw_only=True)
-    class Dtmf(CallEvent):  # received
+    class Dtmf(CallEvent):  # received: when the digit starts
         digit: str
         method: str = "rfc4733"
 
     @dataclass(kw_only=True)
-    class DtmfSent(CallEvent):
-        digits: str
+    class DtmfEnded(CallEvent):  # received: when the digit of a Dtmf ends
+        digit: str
         method: str
+        duration_ms: int | None  # None: the far end did not say, or it was lost
+
+    @dataclass(kw_only=True)
+    class DtmfSent(CallEvent):  # each digit, when it starts to go out
+        digit: str
+        method: str
+        duration_ms: int
 
     @dataclass(kw_only=True)
     class MediaChanged(CallEvent):

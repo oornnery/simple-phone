@@ -167,7 +167,7 @@ async for stats in call.stats():
 
 Test audio comes from `simple_phone.media`: `tone(hz, seconds)`, `noise(seconds)` (as loud as speech, so AMD and `listen()` take it for a voice), `silence(seconds)`, and `save_wav(path, pcm)`. Everything is 16-bit mono PCM at 8 kHz.
 
-The report has more than `stats`: `report.raw["streams"]` lists each RTP stream with SSRCs, the peer's CNAME, payload types (audio and telephone-event), SDP direction, ptime, the RTCP and real source addresses, the full jitter buffer, IPDV and RTT; `report.raw["dtmf_received"]` gives each digit's method and duration. The field list is in `references/api.md`. A value of `None` means no sample, not zero.
+The report has more than `stats`: `report.raw["streams"]` lists each RTP stream with SSRCs, the peer's CNAME, payload types (audio and telephone-event), SDP direction, ptime, the RTCP and real source addresses, the full jitter buffer, IPDV and RTT; `report.raw["dtmf_received"]` and `["dtmf_sent"]` give each digit's time, method and duration (live: `Call.Dtmf` when a digit starts, `Call.DtmfEnded` with its duration, `Call.DtmfSent` per digit sent). The field list is in `references/api.md`. A value of `None` means no sample, not zero.
 
 ## Who answered (AMD)
 

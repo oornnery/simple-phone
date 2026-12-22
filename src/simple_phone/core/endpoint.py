@@ -19,7 +19,7 @@ from ..events import CallEvents as C
 from ..events import PhoneEvents as P
 from ..models import Report
 from .account import Account
-from .call import Call, add_headers, destroy_native
+from .call import RFC4733_MS, Call, add_headers, destroy_native
 from .config import (
     DEVICES,
     MAX_ACCOUNTS,
@@ -35,6 +35,8 @@ from .sip import dialog_state, parse_trace
 DEFAULT_CAPTURE, DEFAULT_PLAYBACK = -1, -2
 CLOSING_LINES = 20  # of PJSIP's log kept while it closes
 LOST_DIRECTION = {1: "capture", 2: "playback"}  # pjmedia_dir
+# create_dtmf_payload() in PJMEDIA's stream.c; Windows prints %p without 0x
+SENT_DIGIT = re.compile(r"\bstrm(?:0x)?([0-9A-Fa-f]+).*Sending DTMF digit id (.)")
 
 
 @contextlib.contextmanager
@@ -86,6 +88,8 @@ class LogWriter(pj.LogWriter):
                     endpoint.emit(
                         P.DialogState, uri=uri, state=state, body=body, account_id=owner
                     )
+            else:
+                endpoint.stream_log(entry.msg)
             if endpoint.closing is not None:
                 endpoint.closing.append(entry.msg.rstrip("\n"))
             if entry.level <= endpoint.config.log_level:
@@ -174,6 +178,17 @@ class Endpoint:
 
     def warn(self, text, **identity):
         self.emit(P.Warning, text=text, **identity)
+
+    def stream_log(self, text):
+        """PJMEDIA queues the RFC 4733 digits, and only its log tells when each
+        one starts to go out. The sender's name has the stream's address."""
+        found = SENT_DIGIT.search(text)
+        if found is None:
+            return
+        stream = int(found[1], 16)
+        for call in self.calls.values():
+            if stream in call.native_streams.values():
+                call.digit_sent(found[2], "rfc4733", RFC4733_MS)
 
     def sip_identity(self, msg):
         """Resolve the local leg, including two local accounts sharing a Call-ID."""
@@ -791,6 +806,8 @@ class Endpoint:
         """
         if self.calls.get(call.ref) is not call:
             return
+        for method in list(call.dtmf_open):
+            call.end_digit(method)  # cut by the end of the call
         report = call.report()
         call.release_media()
         identity = call.identity()

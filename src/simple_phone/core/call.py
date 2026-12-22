@@ -33,6 +33,10 @@ _tokens = count(1)
 # Not in the SWIG binding: pjmedia_stream_dtmf_event_flags, pjsua.h
 DTMF_IS_UPDATE, DTMF_IS_END = 1 << 0, 1 << 1
 UNKNOWN_DTMF_DURATION = 0xFFFFFFFF  # PJSUA_UNKNOWN_DTMF_DURATION
+# How long a digit we send lasts, ms
+RFC4733_MS = 200  # PJMEDIA_DTMF_DURATION_MSEC
+INFO_MS = 160  # PJSUA_CALL_SEND_DTMF_DURATION_DEFAULT
+INBAND_MS = INBAND_GAP_MS = 100
 MEDIA_STATUS = {0: "NONE", 1: "ACTIVE", 2: "LOCAL_HOLD", 3: "REMOTE_HOLD", 4: "ERROR"}
 
 
@@ -170,6 +174,10 @@ class Call(pj.Call):
         self.dtmf = []
         self.native_streams = {}  # media index -> pjmedia_stream address
         self.dtmf_open = {}  # method -> its digit still sounding
+        self.dtmf_sent = []
+        self.tones_due = ""  # in-band digits still to sound
+        self.tones_next = 0.0  # when the next one can start
+        self.tones_polled = self.started
         self.streams = {}  # "index:generation" -> latest snapshot
         self.generation = {}
         self.links = []  # bridge connections, also keeps them alive
@@ -339,6 +347,7 @@ class Call(pj.Call):
         # Last chance to read the counters, e.g. when the peer hangs up.
         self.sample_stream(int(prm.streamIdx), "stream_destroyed")
         self.native_streams.pop(int(prm.streamIdx), None)
+        self.end_digit("rfc4733")  # its end cannot come any more
         # Its bridge port goes with it, and PJSIP reuses free numbers: the
         # next port can have this one's number and still needs wiring.
         self.port = None
@@ -349,15 +358,22 @@ class Call(pj.Call):
         # One digit at a time per method; the methods can interleave.
         method = "info" if prm.method == pj.PJSUA_DTMF_METHOD_SIP_INFO else "rfc4733"
         if not prm.flags & DTMF_IS_UPDATE:
+            self.end_digit(method)  # the end of the one before was lost
             entry = {"at": utc_now(), "digit": prm.digit, "method": method}
             self.dtmf_open[method] = {**entry, "duration_ms": None}
             self.dtmf.append(self.dtmf_open[method])
             self.emit(C.Dtmf, digit=prm.digit, method=method)
-        entry = self.dtmf_open.get(method)
-        if prm.flags & DTMF_IS_END and entry is not None:
-            del self.dtmf_open[method]
-            if prm.duration != UNKNOWN_DTMF_DURATION:
-                entry["duration_ms"] = int(prm.duration)
+        if prm.flags & DTMF_IS_END:
+            known = prm.duration != UNKNOWN_DTMF_DURATION
+            self.end_digit(method, int(prm.duration) if known else None)
+
+    def end_digit(self, method, duration=None):
+        entry = self.dtmf_open.pop(method, None)
+        if entry is not None:
+            entry["duration_ms"] = duration
+            self.emit(
+                C.DtmfEnded, digit=entry["digit"], method=method, duration_ms=duration
+            )
 
     def onCallTransferStatus(self, prm):
         self.emit(
@@ -543,7 +559,7 @@ class Call(pj.Call):
         self.connect(stream, self.audio())
         return stream.buffer  # the port itself stays on this thread
 
-    def play_digits(self, digits, on_ms=100, off_ms=100):
+    def play_digits(self, digits, on_ms=INBAND_MS, off_ms=INBAND_GAP_MS):
         """In-band DTMF: the tones themselves, inside the audio."""
         audio = self.audio()
         if self.tones is None:
@@ -776,15 +792,37 @@ class Call(pj.Call):
         match method:
             case "inband":
                 self.play_digits(digits)
+                self.tones_due += digits
             case "rfc4733":
-                self.dialDtmf(digits)
-            case "info":
+                self.dialDtmf(digits)  # PJMEDIA logs each one: Endpoint.stream_log
+            case "info":  # one request per digit, all at once
                 params = pj.CallSendDtmfParam()
                 params.method, params.digits = pj.PJSUA_DTMF_METHOD_SIP_INFO, digits
+                params.duration = INFO_MS
                 self.sendDtmf(params)
+                for digit in digits:
+                    self.digit_sent(digit, method, INFO_MS)
             case _:
                 raise ValueError("DTMF method must be rfc4733, info or inband")
-        self.emit(C.DtmfSent, digits=digits, method=method)
+
+    def digit_sent(self, digit, method, duration):
+        fields = {"digit": digit, "method": method, "duration_ms": duration}
+        self.dtmf_sent.append({"at": utc_now(), **fields})
+        self.emit(C.DtmfSent, **fields)
+
+    def poll_tones(self):
+        """Report the in-band digits that have started to sound. The generator
+        tells nobody: timed by our clock, which stops with it on hold."""
+        now = time.monotonic()
+        since, self.tones_polled = self.tones_polled, now
+        if self.port is None:
+            self.tones_next += now - since
+            return
+        while self.tones_due and self.tones_next <= now and not self.ended_at:
+            digit, self.tones_due = self.tones_due[0], self.tones_due[1:]
+            self.tones_next = max(self.tones_next, since)
+            self.tones_next += (INBAND_MS + INBAND_GAP_MS) / 1000
+            self.digit_sent(digit, "inband", INBAND_MS)
 
     def hold(self):
         self.setHold(call_op())
@@ -949,6 +987,7 @@ class Call(pj.Call):
             ),
             "events": self.events,
             "dtmf_received": self.dtmf,
+            "dtmf_sent": self.dtmf_sent,
             "amd": self.amd.result if self.amd else None,
             "streams": list(self.streams.values()),
         }
