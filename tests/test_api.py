@@ -1018,6 +1018,58 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.4)
                 self.assertLess(sound.position(), 1)  # went round
 
+    async def heard(self, call):
+        """The loudest level the far end of `call` gets in half a second."""
+        levels = []
+        for _ in range(5):
+            await asyncio.sleep(0.1)
+            levels.append((await call.levels())["rx"])
+        return max(levels)
+
+    async def test_the_audio_comes_back_after_both_ends_hold(self):
+        answered = []
+
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            answered.append(event.call)
+            await event.call.answer()  # silent
+
+        hiss = save_wav(self.folder / "noise.wav", noise(10))
+        async with self.phone.call(self.other.uri) as call:
+            await call.send("wav", hiss, loop=True)
+            far = answered[0]
+            self.assertGreater(await self.heard(far), 0)
+            ref, endpoint = call.ref, self.phone._endpoint
+            before = await self.phone._run(lambda: len(endpoint.calls[ref].links))
+            for round_ in range(6):
+                for change in (call.hold, far.hold, call.unhold, far.unhold):
+                    await change()
+                    await asyncio.sleep(0.2)  # the far end gets the ACK
+                self.assertGreater(await self.heard(far), 0, f"round {round_}")
+            links = await self.phone._run(lambda: len(endpoint.calls[ref].links))
+            self.assertEqual(links, before)  # not two more a hold
+
+    async def test_playing_goes_on_after_a_hold(self):
+        answered = []
+
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            answered.append(event.call)
+            await event.call.answer()  # silent
+
+        hiss = save_wav(self.folder / "noise.wav", noise(10))
+        async with self.phone.call(self.other.uri) as call:
+            async with call.playing(hiss, loop=True) as sound:
+                self.assertGreater(await self.heard(answered[0]), 0)
+                await call.hold()
+                await asyncio.sleep(0.1)  # the hold reaches the sound
+                held_at = sound.position()
+                await asyncio.sleep(0.5)
+                self.assertEqual(sound.position(), held_at)  # it waits
+                await call.unhold()
+                self.assertGreater(await self.heard(answered[0]), 0)
+                self.assertGreater(sound.position(), held_at)
+
     async def test_recording_from_the_settings_and_the_default(self):
         hiss = save_wav(self.folder / "noise.wav", noise(10))
         await self.answer_with(media="wav", wav=str(hiss))

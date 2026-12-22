@@ -80,7 +80,7 @@ class Playback:
     """A sound that is playing, from phone.playing() or call.playing()."""
 
     def __init__(self, seconds, set_paused, start=0.0, length=math.inf):
-        self.paused = False
+        self.paused = self._held = False
         self._seconds = seconds  # of sound still to play
         self._set_paused = set_paused
         # seconds into the file, and since when it has been playing from there
@@ -117,6 +117,11 @@ class Playback:
         with contextlib.suppress(RuntimeError):  # the loop has closed
             self._loop.call_soon_threadsafe(self._changed.set)
 
+    def _hold(self, held):
+        """The call's audio stopped or came back: the sound waits with it."""
+        self._held = held
+        self._changed.set()
+
     def _end(self):
         self._over = True
         self._changed.set()
@@ -132,7 +137,7 @@ class Playback:
         try:
             while self._seconds > 0 and not self._over:
                 self._changed.clear()
-                if self.paused != paused:
+                if (self.paused or self._held) != paused:
                     await self._set_paused(not paused)
                     paused = not paused
                 started = self._loop.time()

@@ -50,6 +50,7 @@ class Call(CallEvents):
         # after its own previous match, without hiding other types.
         self._cursors = {}
         self._audio_queues = set()
+        self._sounds = set()  # the Playbacks of playing(), told of a hold
         self._streams = {}  # rate -> Stream used by say()
         self._changed = asyncio.Event()
 
@@ -110,6 +111,9 @@ class Call(CallEvents):
                     queue.put_nowait(None)  # ends every call.audio() stream
         elif isinstance(event, self.Ended):
             self.report = event.report
+        elif isinstance(event, self.MediaChanged):
+            for sound in self._sounds:  # no audio: they keep their place
+                sound._hold(event.status != "ACTIVE")
         self._changed.set()
 
     def emit(self, event) -> None:
@@ -263,9 +267,11 @@ class Call(CallEvents):
         async with playing(path, loop, start, open_, set_paused, stop) as sound:
             over = asyncio.ensure_future(self.ended())
             over.add_done_callback(lambda _: sound._end())
+            self._sounds.add(sound)
             try:
                 yield sound
             finally:
+                self._sounds.discard(sound)
                 over.cancel()
 
     # -- media --

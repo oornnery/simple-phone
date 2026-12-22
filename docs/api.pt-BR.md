@@ -267,6 +267,8 @@ async for stats in call.stats():  # estatísticas RTP, uma vez por segundo
     ...
 ```
 
+Uma espera para o áudio da chamada, e tudo o que estava ligado a ele volta junto: o que a chamada envia, o alto-falante, a gravação, os streams e `call.audio()`. Um som de `call.playing()` espera durante a espera, como se estivesse pausado, e continua do mesmo ponto; o `position()` dele fica parado enquanto isso.
+
 ### Dispositivos de som
 
 `await phone.devices()` lista os dispositivos, e `await phone.configure(capture_device=1, playback_device=2)` escolhe pelo `id`. Há uma placa de som por processo, então a escolha vale para todas as contas e na hora: as chamadas em andamento passam para o novo dispositivo e o RTP delas não para. Um dispositivo que não existe ou não abre levanta um erro, e o antigo continua.

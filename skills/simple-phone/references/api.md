@@ -267,6 +267,8 @@ async for stats in call.stats():  # RTP statistics, once a second
     ...
 ```
 
+A hold stops the call's audio, and everything that was connected to it comes back with it: what the call sends, the speaker, the recording, the streams and `call.audio()`. A sound of `call.playing()` waits during the hold, as if paused, and goes on from the same place; its `position()` stands still meanwhile.
+
 ### Sound devices
 
 `await phone.devices()` lists them, and `await phone.configure(capture_device=1, playback_device=2)` chooses, by `id`. There is one sound card per process, so the choice is every account's, and it applies at once: calls in progress move to the new device and their RTP does not stop. A device that does not exist or does not open raises an error, and the old one stays.

@@ -187,6 +187,7 @@ class Call(pj.Call):
         self.amd = Detector(TAP_RATE, **limits) if wanted else None
         self.taps = {}  # token -> callable(pcm bytes), called on the media thread
         self.plays = {}  # token -> AudioMediaPlayer sending a WAV into the call
+        self.sounding = set()  # tokens of the plays that are not paused
         self.tap_port = None
         self.amd_seen = 0
         self.early_media = False  # audio flowed before the answer (183)
@@ -319,6 +320,8 @@ class Call(pj.Call):
                 ):
                     audio = self.getAudioMedia(media.index)
                     if audio.getPortId() != self.port:  # new or re-created
+                        # PJSIP dropped the old port's connections with it
+                        self.links, self.tx, self.speaker = [], [], None
                         self.port = audio.getPortId()
                         self.wire(audio)
             self.sample("media_state")
@@ -336,6 +339,9 @@ class Call(pj.Call):
         # Last chance to read the counters, e.g. when the peer hangs up.
         self.sample_stream(int(prm.streamIdx), "stream_destroyed")
         self.native_streams.pop(int(prm.streamIdx), None)
+        # Its bridge port goes with it, and PJSIP reuses free numbers: the
+        # next port can have this one's number and still needs wiring.
+        self.port = None
 
     def onDtmfEvent(self, prm):
         # RFC 4733: once when the digit starts, updates, then its end with the
@@ -460,6 +466,8 @@ class Call(pj.Call):
             self.connect(stream, audio)
         if self.tones is not None:
             self.connect(self.tones, audio)
+        for token in self.sounding:
+            self.connect(self.plays[token], audio)
         self.retap(audio)
         self.apply_gain()
 
@@ -666,8 +674,11 @@ class Call(pj.Call):
         if player is None:
             return
         self.unlink([link for link in self.links if link[0] is player])
+        self.sounding.discard(token)
         if not paused and not self.ended_at:
-            self.connect(player, self.audio())
+            self.sounding.add(token)  # wire() connects it to a new port
+            if self.port is not None:
+                self.connect(player, self.audio())
 
     def stop_play(self, token):
         self.pause_play(token, True)
@@ -722,6 +733,7 @@ class Call(pj.Call):
         self.player = self.tap_port = self.sink = None
         self.tones, self.speaker, self.tx = None, None, []
         self.plays.clear()
+        self.sounding.clear()
         self.streams_out.clear()
         gc.collect()
 

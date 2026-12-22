@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: when both ends held and resumed a call, the audio of an end often did not come back. PJSIP gave the new audio port the number of the old one, and the library took it for the same port.
+- Fixed: a sound of `call.playing()` or `call.play()` went silent for good after a hold. It now waits during the hold and goes on from the same place, and `position()` stands still meanwhile.
+
 ## 0.1.35
 
 - A transfer gives a `Call` to each call it starts: `AsyncPhone.Transferred` carries the new `call` and the `origin` it came from, on the phone that got the REFER (an outgoing call) and on the target (an incoming call that replaces the one it had). Those calls had no `Call`, so an application could not see them or hang them up.
