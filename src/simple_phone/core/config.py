@@ -29,7 +29,7 @@ NEXT_CALL = {
     "media", "wav", "wav_loop", "speaker", "record", "record_mix", "capture_device",
     "playback_device", "codec", "follow_redirects", "accept_transfers", "text", "amd",
     "amd_initial_silence_ms", "amd_greeting_ms", "amd_after_greeting_silence_ms",
-    "amd_total_ms", "amd_voice_rms", "amd_max_words",
+    "amd_total_ms", "amd_voice_rms", "amd_max_words", "capture_rtp",
 }  # fmt: skip
 # One sound card per process: configure() changes these for every account, at
 # once when the card is in use.
@@ -131,6 +131,7 @@ class Config:
     qos: bool = False  # DSCP: SIP as signalling (CS3), RTP as voice (EF)
     rtcp_mux: bool = False  # RTP and RTCP on one port (RFC 5761)
     rtcp_xr: bool = False  # send RTCP-XR VoIP metrics (RFC 3611); reported in streams
+    capture_rtp: bool = False  # keep a copy of each RTP and RTCP packet of a call
     max_calls: int = 1
     compact_headers: bool = False  # send i:, f:, v:... (RFC 3261 compact form)
     user_agent: str = ""  # User-Agent header on every request; empty: none

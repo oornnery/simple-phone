@@ -8,8 +8,10 @@ import inspect
 import itertools
 import json
 import re
+import shutil
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -1289,6 +1291,110 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         body = payload.split(b"\r\n\r\n", 1)[1]
         length = re.search(rb"Content-Length:\s*(\d+)", payload)[1]
         self.assertEqual(int(length), len(body))  # it follows what was removed
+
+    async def test_the_rtp_of_a_call_goes_in_the_capture(self):
+        answered = []
+
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            answered.append(event.call)
+            await event.call.answer(media="echo")
+
+        await self.phone.configure(capture_rtp=True)
+        async with self.phone.call(self.other.uri) as call:
+            await asyncio.sleep(1.5)
+            live = len(call.rtp)
+            self.assertGreater(live, 20)  # it comes during the call
+        self.assertGreater(len(call.rtp), live)  # and the rest at its end
+        self.assertEqual(answered[0].rtp, [])  # that account did not ask for it
+
+        stream = call.report.raw["streams"][-1]
+        audio = [p for p in call.rtp if p.kind == "RTP"]
+        self.assertTrue(all(p.data[0] >> 6 == 2 for p in call.rtp))  # RTP version
+        for direction, counter in (("TX", "tx"), ("RX", "rx")):
+            packets = [p for p in audio if p.direction == direction]
+            self.assertAlmostEqual(
+                len(packets), stream[counter]["packets"], delta=3, msg=direction
+            )
+            ours, theirs = stream["local_rtp"], stream["source_rtp"]
+            ends = (ours, theirs) if direction == "TX" else (theirs, ours)
+            self.assertEqual({(p.source, p.target) for p in packets}, {ends})
+            numbers = [int.from_bytes(p.data[2:4]) for p in packets]
+            steps = {(b - a) % 65536 for a, b in itertools.pairwise(numbers)}
+            self.assertEqual(steps, {1})  # none missing, in order
+        self.assertTrue(any(p.kind == "RTCP" for p in call.rtp))
+
+        path = self.folder / "all.pcapng"
+        packets, _ = read_pcapng(call.trace.save(path, rtp=call.rtp))
+        self.assertEqual(len(packets), len(call.trace) + len(call.rtp))
+        self.assertTrue(packets[0][4].startswith(b"INVITE "))
+        self.assertIn(audio[0].data, [p[4] for p in packets])
+        with self.assertRaises(ValueError):
+            call.trace.save(self.folder / "all.txt", rtp=call.rtp)
+
+    async def carried(self, **options):
+        """The call, after a hold, and the sizes of the RTP packets that one
+        end copied as sent and the other as received."""
+        await self.phone.close()
+        settings = replace(local("1001", "a", 46000), capture_rtp=True, **options)
+        async with AsyncPhone(settings) as phone:
+            other = await phone.account(user="1002", **options)
+            calls = []
+
+            @other.on(AsyncPhone.Incoming)
+            async def answer(event):
+                calls.append(event.call)
+                await event.call.answer(media="echo")
+
+            async with phone.call(other.uri) as call:
+                await call.hold()
+                await call.unhold()
+                await asyncio.sleep(1.2)
+        sent = {p.data for p in call.rtp if (p.kind, p.direction) == ("RTP", "TX")}
+        got = {p.data for p in calls[0].rtp if p.direction == "RX"}
+        self.assertGreater(len(got & sent), 40)  # the same bytes
+        self.assertEqual({p.direction for p in call.rtp}, {"TX", "RX"})
+        ends = {end for p in call.rtp for end in (p.source, p.target)}
+        self.assertNotIn("", ends)
+        path = call.trace.save(self.folder / "carried.pcapng", rtp=call.rtp)
+        self.assertEqual(len(read_pcapng(path)[0]), len(call.trace) + len(call.rtp))
+        return call, {len(data) for data in sent}
+
+    async def test_the_rtp_capture_with_ice(self):
+        _, sizes = await self.carried(ice=True)
+        self.assertEqual(sizes, {12 + 160})
+
+    async def test_the_rtp_capture_with_rtcp_on_the_same_port(self):
+        call, sizes = await self.carried(rtcp_mux=True)
+        self.assertEqual(sizes, {12 + 160})
+        for packet in call.rtp:
+            is_rtcp = 200 <= packet.data[1] <= 207
+            self.assertEqual(packet.kind, "RTCP" if is_rtcp else "RTP")
+            ours = packet.source if packet.direction == "TX" else packet.target
+            self.assertTrue(ours.endswith(":46000"), packet)
+        rtcp = {p.direction for p in call.rtp if p.kind == "RTCP"}
+        self.assertEqual(rtcp, {"TX", "RX"})
+
+    @unittest.skipIf(sys.platform == "win32", "Schannel takes no certificate file")
+    @unittest.skipUnless(shutil.which("openssl"), "makes the certificate")
+    async def test_the_rtp_capture_with_srtp_is_decrypted(self):
+        if not (await self.phone.capabilities()).tls:
+            self.skipTest("SRTP needs TLS")
+        key, cert = self.folder / "key.pem", self.folder / "cert.pem"
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+             "-subj", "/CN=127.0.0.1", "-keyout", key, "-out", cert],
+            check=True, capture_output=True,
+        )  # fmt: skip
+        call, sizes = await self.carried(
+            transport="tls",
+            tls_verify=False,
+            tls_cert_file=str(cert),
+            tls_key_file=str(key),
+            srtp="mandatory",
+        )
+        self.assertIn("RTP/SAVP", call.trace[0].raw)
+        self.assertEqual(sizes, {12 + 160})  # without SRTP's authentication tag
 
     def test_redact(self):
         head = (

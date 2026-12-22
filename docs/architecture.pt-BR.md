@@ -36,6 +36,8 @@ Todo evento traz `account_id`, `ref` (o id da chamada) e `call_id` (o Call-ID do
 
 O trace SIP vem do log do PJSIP (nível 4). O `LogWriter` interpreta cada mensagem (`core/sip.py`), e `Endpoint.sip_identity` decide a que conta e chamada ela pertence. O mesmo parser lê o estado de BLF dos NOTIFY de dialog-event, porque o PJSUA2 não expõe o dialog-info.
 
+Com `Settings.capture_rtp`, o `Call.onCreateMediaTransport` põe um transporte de mídia nosso (`RtpCapture`, em `packaging/pjsua2_extra.i`) entre o fluxo e o do PJSIP. Ele copia cada pacote em C++, sem o GIL, e a thread do motor recolhe as cópias a cada `stats_interval`. O PJSUA cria o SRTP antes de nos chamar, então as cópias não estão cifradas.
+
 ## Ciclo de vida dos objetos
 
 Quebrar qualquer uma destas regras derruba o processo:

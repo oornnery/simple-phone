@@ -6,13 +6,15 @@ from __future__ import annotations
 import ipaddress
 import re
 import struct
+from operator import itemgetter
 from pathlib import Path
 
 REMOVED = "<removed>"
 PCAP_NOTE = (
     "Rebuilt by simple-phone from the PJSIP log, not captured on the wire: "
     "addresses and times are the log's, every message is written as UDP, "
-    "and passwords and keys may have been removed."
+    "and passwords and keys may have been removed. RTP and RTCP, if any, are "
+    "copies PJSIP's media transport made of each packet, SRTP decrypted."
 )
 _SECRETS = (
     # Digest: the answer to the challenge, and what it was computed with
@@ -73,13 +75,16 @@ class Trace(list):
             parts.append("")
         return "\n".join(parts)
 
-    def save(self, path, redact_secrets: bool = True) -> Path:
+    def save(self, path, redact_secrets: bool = True, rtp=()) -> Path:
         """Write the trace to `path`: a .pcapng capture for Wireshark, rebuilt
         from the log and marked so, or text() for any other suffix. Secrets
-        are removed unless redact_secrets=False."""
+        are removed unless redact_secrets=False. rtp: packets to put in the
+        capture too (call.rtp)."""
         path = Path(path)
         if path.suffix.lower() == ".pcapng":
-            path.write_bytes(_pcapng(self, redact_secrets))
+            path.write_bytes(_pcapng(self, redact_secrets, rtp))
+        elif rtp:
+            raise ValueError("RTP packets need a .pcapng file")
         else:
             path.write_text(self.text(redact_secrets), encoding="utf-8")
         return path
@@ -143,12 +148,8 @@ def _option(code, value):
     return struct.pack("<HH", code, len(value)) + value + b"\0" * (-len(value) % 4)
 
 
-def _pcapng(trace, redact_secrets):
-    end = struct.pack("<HH", 0, 0)
-    comment, app = _option(1, PCAP_NOTE.encode()), _option(4, b"simple-phone")
-    header = struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1) + comment + app + end
-    blocks = [_block(0x0A0D0D0A, header)]
-    blocks.append(_block(1, struct.pack("<HHI", 101, 0, 0)))  # LINKTYPE_RAW
+def _sip_datagrams(trace, redact_secrets):
+    """(epoch seconds, source, target, payload) of each message."""
     local = _local(trace)
     for message in trace:
         peer = _address(message.peer)
@@ -158,8 +159,26 @@ def _pcapng(trace, redact_secrets):
         ours = ours or (type(peer[0])(0), 5060)  # unknown: the unspecified address
         raw = redact(message.raw) if redact_secrets else message.raw
         ends = (ours, peer) if message.direction == "TX" else (peer, ours)
-        data = _packet(*ends, raw.encode())
-        micros = int(message.at * 1_000_000)
+        yield message.at, *ends, raw.encode()
+
+
+def _rtp_datagrams(packets):
+    for packet in packets:
+        source, target = _address(packet.source), _address(packet.target)
+        if source and target:
+            yield packet.at, source, target, packet.data
+
+
+def _pcapng(trace, redact_secrets, rtp):
+    end = struct.pack("<HH", 0, 0)
+    comment, app = _option(1, PCAP_NOTE.encode()), _option(4, b"simple-phone")
+    header = struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1) + comment + app + end
+    blocks = [_block(0x0A0D0D0A, header)]
+    blocks.append(_block(1, struct.pack("<HHI", 101, 0, 0)))  # LINKTYPE_RAW
+    datagrams = [*_sip_datagrams(trace, redact_secrets), *_rtp_datagrams(rtp)]
+    for at, source, target, payload in sorted(datagrams, key=itemgetter(0)):
+        data = _packet(source, target, payload)
+        micros = int(at * 1_000_000)
         body = struct.pack(
             "<IIIII", 0, micros >> 32, micros & 0xFFFFFFFF, len(data), len(data)
         )

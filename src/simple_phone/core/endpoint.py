@@ -808,6 +808,7 @@ class Endpoint:
             return
         for method in list(call.dtmf_open):
             call.end_digit(method)  # cut by the end of the call
+        call.emit_rtp()
         report = call.report()
         call.release_media()
         identity = call.identity()

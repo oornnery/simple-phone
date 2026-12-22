@@ -138,6 +138,337 @@ int buildMaxCalls() { return PJSUA_MAX_CALLS; }
 int buildMaxAccounts() { return PJSUA_MAX_ACC; }
 %}
 
+%{
+#include <chrono>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+
+// Packets waiting for RtpCapture::take(), written by the media threads.
+struct RtpLog {
+    std::mutex lock;
+    std::string data;
+};
+
+// A media transport that hands everything to the one below it (UDP, ICE or
+// SRTP) and copies the packets that go through. PJSUA puts SRTP below: the
+// copies are not encrypted. Like PJMEDIA's transport_adapter_sample.c.
+struct RtpTap : pjmedia_transport {
+    enum { RTP, RTCP };
+    pjmedia_transport *next;
+    bool close_next, counted;  // counted: we hold a reference to grp_lock
+    bool mux, rtcp_heard;  // mux: RTCP comes and goes on the RTP port
+    bool ice;  // in use: PJMEDIA does not switch addresses then
+    int rtcp_moved;  // RTCP packets in a row from another address
+    std::shared_ptr<RtpLog> log;  // its lock also guards what follows
+    char ours[2][64], theirs[2][64];
+    void *user;
+    void (*rtp_cb)(void *, void *, pj_ssize_t);
+    void (*rtp_cb2)(pjmedia_tp_cb_param *);
+    void (*rtcp_cb)(void *, void *, pj_ssize_t);
+};
+
+static RtpTap *rtp_tap(pjmedia_transport *tp) { return static_cast<RtpTap *>(tp); }
+
+static void rtp_address(char (&out)[64], const void *address)
+{
+    out[0] = '\0';
+    if (address && pj_sockaddr_has_addr(address))
+        pj_sockaddr_print((const pj_sockaddr_t *)address, out, sizeof(out), 3);
+}
+
+// One record: microseconds since the epoch, size, sent, RTCP, source and
+// target ("host:port", padded with NUL), packet. Read by core/rtp.py.
+static void rtp_copy(RtpTap *tap, bool sent, int kind, const void *packet,
+                     size_t size, const char *peer)
+{
+    const pj_int64_t at = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    const pj_uint32_t length = (pj_uint32_t)size;
+    const char flags[2] = { (char)sent, (char)(kind == RtpTap::RTCP) };
+    std::string &out = tap->log->data;
+    out.append((const char *)&at, sizeof(at));
+    out.append((const char *)&length, sizeof(length));
+    out.append(flags, sizeof(flags));
+    out.append(sent ? tap->ours[kind] : peer, 64);
+    out.append(sent ? peer : tap->ours[kind], 64);
+    out.append((const char *)packet, size);
+}
+
+static void rtp_received(pjmedia_tp_cb_param *param)
+{
+    RtpTap *tap = (RtpTap *)param->user_data;
+    char source[64] = "", rtcp_source[64] = "";
+    rtp_address(source, param->src_addr);
+    if (!param->src_addr) {  // with ICE; only the transport knows it
+        pjmedia_transport_info info;
+        pjmedia_transport_info_init(&info);
+        pjmedia_transport_get_info(tap->next, &info);
+        rtp_address(source, &info.src_rtp_name);
+    } else {
+        pj_sockaddr next;
+        pj_sockaddr_cp(&next, param->src_addr);
+        pj_sockaddr_set_port(&next, pj_sockaddr_get_port(&next) + 1);
+        rtp_address(rtcp_source, &next);
+    }
+    std::unique_lock<std::mutex> guard(tap->log->lock);
+    tap->ice = !param->src_addr;
+    if (tap->ice && source[0]) {  // both ends use the same pair of candidates
+        memcpy(tap->theirs[RtpTap::RTP], source, sizeof(source));
+        if (tap->mux)
+            memcpy(tap->theirs[RtpTap::RTCP], source, sizeof(source));
+    }
+    if (param->size > 1) {  // payload types 64 to 95 are RTCP (RFC 5761)
+        const int type = ((const unsigned char *)param->pkt)[1] & 0x7F;
+        const int kind = tap->mux && type >= 64 && type <= 95 ? RtpTap::RTCP
+                                                              : RtpTap::RTP;
+        rtp_copy(tap, false, kind, param->pkt, param->size, source);
+    }
+    void *user = tap->user;
+    void (*cb)(void *, void *, pj_ssize_t) = tap->rtp_cb;
+    void (*cb2)(pjmedia_tp_cb_param *) = tap->rtp_cb2;
+    guard.unlock();
+    if (cb2) {
+        param->user_data = user;
+        cb2(param);  // sets rem_switch for the transport below
+        param->user_data = tap;
+        if (param->rem_switch) {  // it sends to where this one came from now
+            guard.lock();
+            memcpy(tap->theirs[RtpTap::RTP], source, sizeof(source));
+            if (tap->mux)
+                memcpy(tap->theirs[RtpTap::RTCP], source, sizeof(source));
+            else if (!tap->rtcp_heard)  // PJMEDIA guesses the next port
+                memcpy(tap->theirs[RtpTap::RTCP], rtcp_source, sizeof(rtcp_source));
+        }
+    } else if (cb) {
+        cb(user, param->pkt, param->size);
+    }
+}
+
+static void rtcp_received(void *data, void *packet, pj_ssize_t size)
+{
+    RtpTap *tap = (RtpTap *)data;
+    pjmedia_transport_info info;
+    pjmedia_transport_info_init(&info);
+    pjmedia_transport_get_info(tap->next, &info);
+    std::unique_lock<std::mutex> guard(tap->log->lock);
+    char source[64], *theirs = tap->theirs[RtpTap::RTCP];
+    memcpy(source, theirs, sizeof(source));
+    if (pj_sockaddr_has_addr(&info.src_rtcp_name)) {
+        rtp_address(source, &info.src_rtcp_name);
+        tap->rtcp_heard = true;
+    }
+    if (size > 0) {
+        rtp_copy(tap, false, RtpTap::RTCP, packet, size, source);
+        // PJMEDIA sends to a new source after this many packets from it
+        tap->rtcp_moved = strcmp(source, theirs) ? tap->rtcp_moved + 1 : 0;
+        if (tap->ice || tap->rtcp_moved >= PJMEDIA_RTCP_NAT_PROBATION_CNT) {
+            memcpy(theirs, source, sizeof(source));
+            tap->rtcp_moved = 0;
+        }
+    }
+    void *user = tap->user;
+    void (*cb)(void *, void *, pj_ssize_t) = tap->rtcp_cb;
+    guard.unlock();
+    if (cb)
+        cb(user, packet, size);
+}
+
+static pj_status_t rtp_tap_get_info(pjmedia_transport *tp, pjmedia_transport_info *info)
+{
+    return pjmedia_transport_get_info(rtp_tap(tp)->next, info);
+}
+
+static pj_status_t rtp_tap_attach2(pjmedia_transport *tp,
+                                   pjmedia_transport_attach_param *given)
+{
+    RtpTap *tap = rtp_tap(tp);
+    pjmedia_transport_attach_param param = *given;
+    pjmedia_transport_info info;
+    pj_sockaddr rtcp = given->rem_rtcp;
+    pjmedia_transport_info_init(&info);
+    pjmedia_transport_get_info(tap->next, &info);
+    if (!pj_sockaddr_has_addr(&rtcp) && pj_sockaddr_has_addr(&given->rem_addr)) {
+        rtcp = given->rem_addr;
+        pj_sockaddr_set_port(&rtcp, pj_sockaddr_get_port(&rtcp) + 1);
+    }
+    // The transports below decide on it the same way, but later, in attach2().
+    const bool mux = pj_sockaddr_has_addr(&given->rem_addr) &&
+                     pj_sockaddr_cmp(&given->rem_addr, &rtcp) == 0;
+    {
+        std::lock_guard<std::mutex> guard(tap->log->lock);
+        tap->mux = mux;
+        tap->rtcp_heard = tap->ice = false;
+        tap->rtcp_moved = 0;
+        rtp_address(tap->ours[RtpTap::RTP], &info.sock_info.rtp_addr_name);
+        rtp_address(tap->ours[RtpTap::RTCP], mux ? &info.sock_info.rtp_addr_name
+                                                 : &info.sock_info.rtcp_addr_name);
+        rtp_address(tap->theirs[RtpTap::RTP], &given->rem_addr);
+        rtp_address(tap->theirs[RtpTap::RTCP], &rtcp);
+        tap->user = given->user_data;
+        tap->rtp_cb = given->rtp_cb;
+        tap->rtp_cb2 = given->rtp_cb2;
+        tap->rtcp_cb = given->rtcp_cb;
+    }
+    param.user_data = tap;
+    param.rtp_cb = NULL;
+    param.rtp_cb2 = &rtp_received;
+    param.rtcp_cb = &rtcp_received;
+    return pjmedia_transport_attach2(tap->next, &param);
+}
+
+static void rtp_tap_detach(pjmedia_transport *tp, void *)
+{
+    RtpTap *tap = rtp_tap(tp);
+    pjmedia_transport_detach(tap->next, tap);
+    std::lock_guard<std::mutex> guard(tap->log->lock);
+    tap->user = NULL;
+    tap->rtp_cb = NULL;
+    tap->rtp_cb2 = NULL;
+    tap->rtcp_cb = NULL;
+}
+
+static pj_status_t rtp_tap_sent(RtpTap *tap, int kind, const void *packet,
+                                size_t size, const char *peer, pj_status_t status)
+{
+    if (status == PJ_SUCCESS || status == PJ_EPENDING) {
+        std::lock_guard<std::mutex> guard(tap->log->lock);
+        rtp_copy(tap, true, kind, packet, size, peer ? peer : tap->theirs[kind]);
+    }
+    return status;
+}
+
+static pj_status_t rtp_tap_send_rtp(pjmedia_transport *tp, const void *packet,
+                                    pj_size_t size)
+{
+    RtpTap *tap = rtp_tap(tp);
+    return rtp_tap_sent(tap, RtpTap::RTP, packet, size, NULL,
+                        pjmedia_transport_send_rtp(tap->next, packet, size));
+}
+
+static pj_status_t rtp_tap_send_rtcp(pjmedia_transport *tp, const void *packet,
+                                     pj_size_t size)
+{
+    RtpTap *tap = rtp_tap(tp);
+    return rtp_tap_sent(tap, RtpTap::RTCP, packet, size, NULL,
+                        pjmedia_transport_send_rtcp(tap->next, packet, size));
+}
+
+static pj_status_t rtp_tap_send_rtcp2(pjmedia_transport *tp, const pj_sockaddr_t *addr,
+                                      unsigned addr_len, const void *packet,
+                                      pj_size_t size)
+{
+    RtpTap *tap = rtp_tap(tp);
+    char peer[64];
+    rtp_address(peer, addr);
+    return rtp_tap_sent(tap, RtpTap::RTCP, packet, size, addr ? peer : NULL,
+                        pjmedia_transport_send_rtcp2(tap->next, addr, addr_len,
+                                                     packet, size));
+}
+
+static pj_status_t rtp_tap_media_create(pjmedia_transport *tp, pj_pool_t *pool,
+                                        unsigned options,
+                                        const pjmedia_sdp_session *remote,
+                                        unsigned index)
+{
+    return pjmedia_transport_media_create(rtp_tap(tp)->next, pool, options, remote,
+                                          index);
+}
+
+static pj_status_t rtp_tap_encode_sdp(pjmedia_transport *tp, pj_pool_t *pool,
+                                      pjmedia_sdp_session *local,
+                                      const pjmedia_sdp_session *remote,
+                                      unsigned index)
+{
+    return pjmedia_transport_encode_sdp(rtp_tap(tp)->next, pool, local, remote, index);
+}
+
+static pj_status_t rtp_tap_media_start(pjmedia_transport *tp, pj_pool_t *pool,
+                                       const pjmedia_sdp_session *local,
+                                       const pjmedia_sdp_session *remote,
+                                       unsigned index)
+{
+    return pjmedia_transport_media_start(rtp_tap(tp)->next, pool, local, remote, index);
+}
+
+static pj_status_t rtp_tap_media_stop(pjmedia_transport *tp)
+{
+    return pjmedia_transport_media_stop(rtp_tap(tp)->next);
+}
+
+static pj_status_t rtp_tap_simulate_lost(pjmedia_transport *tp, pjmedia_dir dir,
+                                         unsigned percent)
+{
+    return pjmedia_transport_simulate_lost(rtp_tap(tp)->next, dir, percent);
+}
+
+static void rtp_tap_free(void *tap) { delete (RtpTap *)tap; }
+
+static pj_status_t rtp_tap_destroy(pjmedia_transport *tp)
+{
+    RtpTap *tap = rtp_tap(tp);
+    if (tap->close_next)
+        pjmedia_transport_close(tap->next);
+    if (tap->counted)
+        pj_grp_lock_dec_ref(tap->grp_lock);  // the last one calls rtp_tap_free
+    else
+        rtp_tap_free(tap);
+    return PJ_SUCCESS;
+}
+
+static pjmedia_transport_op rtp_tap_op = {
+    &rtp_tap_get_info, NULL, &rtp_tap_detach, &rtp_tap_send_rtp, &rtp_tap_send_rtcp,
+    &rtp_tap_send_rtcp2, &rtp_tap_media_create, &rtp_tap_encode_sdp,
+    &rtp_tap_media_start, &rtp_tap_media_stop, &rtp_tap_simulate_lost,
+    &rtp_tap_destroy, &rtp_tap_attach2
+};
+%}
+
+// The RTP and RTCP packets of a call. add() goes in Call.onCreateMediaTransport;
+// take() gives the records copied since the last one, from any thread.
+%nothread RtpCapture::take;
+%inline %{
+class RtpCapture {
+public:
+    RtpCapture() : log(std::make_shared<RtpLog>()) {}
+
+    void add(pj::OnCreateMediaTransportParam &prm)
+    {
+        pjmedia_transport *next = (pjmedia_transport *)prm.mediaTp;
+        if (!next)
+            return;
+        RtpTap *tap = new RtpTap();
+        pj_ansi_snprintf(tap->name, sizeof(tap->name), "rtptap%p", (void *)tap);
+        tap->type = (pjmedia_transport_type)(PJMEDIA_TRANSPORT_TYPE_USER + 1);
+        tap->op = &rtp_tap_op;
+        tap->next = next;
+        tap->close_next = (prm.flags & PJSUA_MED_TP_CLOSE_MEMBER) != 0;
+        tap->log = log;
+        if (next->grp_lock) {
+            pj_grp_lock_add_ref(next->grp_lock);
+            tap->grp_lock = next->grp_lock;
+            tap->counted = true;
+            pj_grp_lock_add_handler(next->grp_lock, NULL, tap, &rtp_tap_free);
+        }
+        prm.mediaTp = tap;
+    }
+
+    PyObject *take()
+    {
+        std::string data;
+        {
+            std::lock_guard<std::mutex> guard(log->lock);
+            data.swap(log->data);
+        }
+        return PyBytes_FromStringAndSize(data.data(), (Py_ssize_t)data.size());
+    }
+
+private:
+    std::shared_ptr<RtpLog> log;
+};
+%}
+
 // The audio of a frame as bytes, in one copy. bytes(frame.buf) makes a Python
 // int per byte: 200 us for 20 ms of audio, with the GIL held.
 %nothread frameBytes;

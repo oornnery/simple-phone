@@ -12,6 +12,7 @@ from typing import TypeVar
 
 from .core.amd import by_words
 from .core.call import Call as Native
+from .core.rtp import RtpPacket
 from .core.sip import SipMessage
 from .events import CallEvents, Event
 from .media import AudioFrame, Playback, Stream, playing, rms, utterances
@@ -62,6 +63,11 @@ class Call(CallEvents):
     @property
     def trace(self) -> Trace:
         return Trace(e.message for e in self.timeline if isinstance(e, self.Sip))
+
+    @property
+    def rtp(self) -> list[RtpPacket]:
+        """The RTP and RTCP packets so far, with Settings.capture_rtp."""
+        return [p for e in self.timeline if isinstance(e, self.Rtp) for p in e.packets]
 
     @property
     def history(self) -> list[SipMessage]:

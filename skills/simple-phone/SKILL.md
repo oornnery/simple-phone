@@ -134,6 +134,7 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 | `user_agent` | `User-Agent` header on every request; none by default |
 | `display_name`, `register_expires`, `register_headers` | Caller name; REGISTER `Expires`; headers on REGISTER only |
 | `rx_drop_pct`, `tx_drop_pct` | Simulated RTP loss, to test MOS and jitter buffers on localhost |
+| `capture_rtp` | Keeps every RTP/RTCP packet in `call.rtp` (in memory; decrypted with SRTP); `call.trace.save("call.pcapng", rtp=call.rtp)` writes SIP and audio in one capture |
 | `ptime`, `vad`, `hold_type`, `rtcp_mux`, `rtcp_xr`, `qos` | Trunk compatibility; `rtcp_xr` adds `xr`/`peer_xr` to `streams` |
 | `sip_t1_ms`, `sip_timeout_ms` | SIP timers: a short timeout makes a dead target fail fast with 408 |
 

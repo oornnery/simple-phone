@@ -25,6 +25,7 @@ from .metrics import (
     xr,
 )
 from .recording import Recording
+from .rtp import read_packets
 from .sdp import codec_names, keep_codecs
 from .sip import SipMessage
 
@@ -178,6 +179,7 @@ class Call(pj.Call):
         self.tones_due = ""  # in-band digits still to sound
         self.tones_next = 0.0  # when the next one can start
         self.tones_polled = self.started
+        self.rtp = pj.RtpCapture() if self.config.capture_rtp else None
         self.streams = {}  # "index:generation" -> latest snapshot
         self.generation = {}
         self.links = []  # bridge connections, also keeps them alive
@@ -335,6 +337,15 @@ class Call(pj.Call):
             self.sample("media_state")
         except pj.Error as exc:
             self.error = exc.info()
+
+    def onCreateMediaTransport(self, prm):
+        if self.rtp is not None:
+            self.rtp.add(prm)
+
+    def emit_rtp(self):
+        """Hand over the packets copied since the last time."""
+        if self.rtp is not None and (packets := read_packets(self.rtp.take())):
+            self.emit(C.Rtp, packets=packets)
 
     def onStreamCreated(self, prm):
         # A re-INVITE can replace the stream at the same index. Generations

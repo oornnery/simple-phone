@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from .core.rtp import RtpPacket
 from .core.sip import SipMessage
 from .models import Amd, Report, Stats
 
@@ -55,6 +56,10 @@ class CallEvents:
     @dataclass(kw_only=True)
     class Sip(CallEvent):
         message: SipMessage
+
+    @dataclass(kw_only=True)
+    class Rtp(CallEvent):  # with capture_rtp: what passed since the last one
+        packets: list[RtpPacket] = field(repr=False)
 
     @dataclass(kw_only=True)
     class Dtmf(CallEvent):  # received: when the digit starts

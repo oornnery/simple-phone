@@ -55,7 +55,7 @@ def unix_build():
                 *sorted((PREFIX / "lib").glob("*.a")),
             ]
         ],
-        "extra_compile_args": pkg_config("--cflags") + ["-O2"],
+        "extra_compile_args": [*pkg_config("--cflags"), "-O2", "-std=c++17"],
         "extra_link_args": link_args(),
     }
 

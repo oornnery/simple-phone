@@ -51,6 +51,7 @@ As configurações mais usadas:
 | `session_expires` | `Session-Expires` em segundos, com `session_timer` ligado: 0 ou pelo menos 90 | 0 (os 1800 do PJSUA) |
 | `hold_type` | `rfc3264` (`a=sendonly`) ou `rfc2543` (`c=0.0.0.0`, para PBX antigos) | `rfc3264` |
 | `rtcp_mux`, `rtcp_xr` | RTP e RTCP na mesma porta (RFC 5761); envia métricas VoIP RTCP-XR (RFC 3611), lidas de volta em `streams` | `False` |
+| `capture_rtp` | Guarda uma cópia de cada pacote RTP e RTCP da chamada, em `call.rtp`: veja [Evidências](#evidências) | `False` |
 | `qos` | Marcas DSCP: SIP como sinalização (CS3), RTP como voz (EF). Vale para o processo todo | `False` |
 | `ptime`, `vad` | Milissegundos de áudio por pacote RTP (0: os 20 do codec); supressão de silêncio. Vale para o processo todo | 0, `False` |
 | `jb_init_ms`, `jb_max_ms` | Atraso inicial e máximo do jitter buffer (-1: o do PJSUA). Vale para o processo todo | -1 |
@@ -72,7 +73,7 @@ Alterar `phone.settings` na mão não muda nada. Cada configuração é lida em 
 | | `record`, `record_mix` | `await call.record(path, mix=...)` |
 | | `capture_device`, `playback_device` | `await phone.configure(playback_device=...)`: na hora, para todas as contas |
 | | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | `await call.amd(amd_greeting_ms=...)`, para as decisões que ainda faltam |
-| A partir da próxima chamada | As de cima, mais `codec`, `amd`, `text`, `follow_redirects`, `accept_transfers` | `await phone.configure(media="echo", ...)`, para aquela conta. Uma chamada tocando também aceita `media`, `wav`, `speaker`, `record` e `record_mix` em `call.answer(...)` |
+| A partir da próxima chamada | As de cima, mais `codec`, `amd`, `text`, `follow_redirects`, `accept_transfers`, `capture_rtp` | `await phone.configure(media="echo", ...)`, para aquela conta. Uma chamada tocando também aceita `media`, `wav`, `speaker`, `record` e `record_mix` em `call.answer(...)` |
 | Quando a conta abre | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `tls_cert_file`, `tls_key_file`, `local_port`, `rtp_port`, `rtp_range`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi` | `await account.close()` e depois `await phone.account(...)` com os valores novos. As chamadas dela terminam; as outras contas continuam. Para a primeira conta, reabra o telefone. `register()` e `unregister()` funcionam a qualquer momento |
 | Quando o telefone abre | `stun_servers`, `qos`, `ec_tail`, `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, `rx_drop_pct`, `tx_drop_pct`, `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms`, `compact_headers`, `user_agent`, `log_level`, `stats_interval`, `max_calls` | Saia do bloco `async with` e abra o telefone de novo: todas as chamadas e contas terminam. Elas pertencem ao processo, então todas as contas usam os valores do primeiro telefone, e uma conta que peça outro valor é recusada |
 
@@ -151,6 +152,7 @@ O que uma chamada sabe:
 |---|---|
 | `state`, `code`, `reason` | Estado atual (`CALLING`, `EARLY`, `CONFIRMED`, `DISCONNECTED`...) e último status SIP |
 | `trace`, `trace.flow()` | Todas as mensagens SIP; `['INVITE', '100', '180', '200', 'ACK', ...]` |
+| `rtp` | Os pacotes RTP e RTCP até agora, com `capture_rtp` |
 | `trace.ladder()`, `trace.text()`, `trace.save(path)` | Uma linha por mensagem; as mensagens completas; um arquivo com isso. Veja [Evidências](#evidências) |
 | `history`, `response` | As respostas ao nosso INVITE; a final |
 | `report` | Depois da chamada: `answered`, `code`, `connected_seconds`, `pdd_seconds`, `ended_by`, `end_reason`, `mos`, `stats`, `amd`, e tudo em `raw`. Veja [O relatório](#o-relatório) |
@@ -181,6 +183,7 @@ event = await call.wait_for(Call.Sip, lambda e: e.message.code == 183, timeout=1
 | `Call.StateChanged` | `state`, `code`, `reason` |
 | `Call.Answered`, `Call.Ended` | `Ended.report` |
 | `Call.Sip` | `message`: `method`, `code`, `headers`, `raw`, `direction` |
+| `Call.Rtp` | Com `capture_rtp`: `packets`, os pacotes desde o último evento. A cada `stats_interval`, e mais uma vez no fim |
 | `Call.Dtmf` | Um dígito recebido, quando começa: `digit`, `method` (`rfc4733` ou `info`; tons dentro do áudio não são detectados) |
 | `Call.DtmfEnded` | O mesmo dígito, quando termina: `digit`, `method`, `duration_ms` (`None` quando o outro lado não diz ou o fim se perdeu) |
 | `Call.DtmfSent` | Cada dígito enviado, quando começa a sair: `digit`, `method`, `duration_ms` |
@@ -300,11 +303,19 @@ Quando a placa falha durante uma chamada (um headset USB é desconectado), o tel
 print(call.trace.ladder())  # 0.021  <--  180 Ringing · INVITE  UDP 10.0.0.1:5060
 call.trace.save("chamada.txt")  # a escada, depois cada mensagem completa
 call.trace.save("chamada.pcapng")  # para o Wireshark
+call.trace.save("tudo.pcapng", rtp=call.rtp)  # com o áudio (capture_rtp=True)
 ```
 
 Os dois arquivos saem sem senhas e chaves: respostas Digest, credenciais Basic e Bearer, senhas em URIs, chaves SRTP e a senha do ICE. Números, nomes, endereços e corpos de mensagem ficam, então revise um arquivo antes de compartilhar. `save(path, redact_secrets=False)` mantém tudo. `redact(texto)` limpa uma mensagem.
 
-A captura é reconstruída a partir do log do PJSIP, não tirada da rede, e diz isso no cabeçalho: os horários são os do log, cada mensagem vira um pacote UDP mesmo quando foi por TCP ou TLS, não há RTP, e uma mensagem acima de 4000 bytes sai cortada. Use `tcpdump` quando precisar provar o que passou na rede.
+A captura é reconstruída a partir do log do PJSIP, não tirada da rede, e diz isso no cabeçalho: os horários são os do log, cada mensagem vira um pacote UDP mesmo quando foi por TCP ou TLS, e uma mensagem acima de 4000 bytes sai cortada. Use `tcpdump` quando precisar provar o que passou na rede.
+
+Com `Settings(capture_rtp=True)`, ou `await phone.configure(capture_rtp=True)` para as próximas chamadas, `call.rtp` lista os pacotes RTP e RTCP como `RtpPacket`: `at`, `direction` (`TX`, `RX`), `kind` (`RTP`, `RTCP`), `source`, `target` (`host:porta`) e `data`, o pacote a partir do cabeçalho RTP. Eles são copiados quando passam pelo transporte de mídia do PJSIP, então:
+
+- Com SRTP eles já estão decifrados, e `trace.save(rtp=...)` grava o áudio da chamada em claro. O Wireshark ainda os chama de SRTP, porque o SDP diz isso.
+- Um dígito enviado como `rfc4733` ou `inband` está neles. `redact_secrets` limpa só as mensagens SIP.
+- O que `tx_drop_pct` descarta aparece como enviado, e o que `rx_drop_pct` descarta não aparece.
+- Eles ficam na memória com a chamada, alguns megabytes por minuto. Para gravá-los em outro lugar conforme chegam, pegue-os de `Call.Rtp`.
 
 O trace pode crescer por um instante depois que a chamada acabou. O PJSIP encerra na hora a chamada que você desliga e troca as últimas mensagens depois: um `hangup()` que vem antes do `100 Trying` devolve o relatório primeiro, e o `CANCEL`, o `200` dele, o `487` e o `ACK` chegam ao `call.trace` alguns milissegundos mais tarde. Espere um instante (`await asyncio.sleep(0.2)`) antes de salvar o trace de uma chamada que você acabou de desligar.
 

@@ -155,6 +155,7 @@ class Engine:
                 endpoint.warn(call.error, **call.identity())
                 call.error = None
             call.sample()
+            call.emit_rtp()
             if stats := Stats.parse(list(call.streams.values())):
                 call.emit(C.Stats, stats=stats)
 
