@@ -18,6 +18,7 @@
 - Did: `set_presence(activity=)` and `Presence.activity`, "away" and "busy" (issue 24). Why: they had to go in the note, as text to guess back.
 - Bug: an account that had registered, closed and opened again at once, failed with `PortInUse` → the transaction of the unregister holds the UDP transport for 5 s after `transportClose` → the port of a closed account counts as taken while it does not open; `test_a_registered_account_opens_again_at_once`.
 - Bug: on Python 3.11 dials started together passed `max_calls` → `wait_for()` runs the check in another task, so several find the same slot free before one takes it → check and take without an `await` between them.
+- Bug: `hold()` right after an answer with ICE failed now and then with `PJ_EINVALIDOP` → PJSUA refuses a re-INVITE while another is under way, and ICE sends its own → `hold()` and `unhold()` try again until their timeout, also after a 491; `test_a_hold_waits_for_the_reinvite_under_way`, `test_holds_of_both_ends_that_cross`.
 - Bug: `playing()` silent after a hold (issue 22) → `wire()` did not connect the players of `play()` → the core keeps which plays are sounding and wires them; the Playback waits while the call's media is not active; `test_playing_goes_on_after_a_hold`.
 
 ## 2026-12-21

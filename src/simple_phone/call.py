@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import random
 import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import replace
@@ -36,6 +37,8 @@ from .models import (
     WaitTimeout,
 )
 from .trace import Trace
+
+PJ_EINVALIDOP = 70013  # pj/errno.h, not in the SWIG binding
 
 E = TypeVar("E", bound=Event)  # wait_for(Call.Dtmf) returns a Call.Dtmf
 
@@ -412,13 +415,50 @@ class Call(CallEvents):
     # -- waiting --
 
     async def _then(self, action, args, event_type, predicate, timeout):
-        """Run `action`, then wait for the first matching event after it."""
-        index = len(self.timeline)
-        await self._do(action, *args)
-        self._cursors[event_type] = max(self._cursors.get(event_type, 0), index)
-        return await self.wait_for(
-            event_type, predicate, timeout=timeout or self.phone.timeouts.request
-        )
+        """Run `action`, a re-INVITE, then wait for the first matching event
+        after it. It waits its turn behind a re-INVITE already under way (ours,
+        or the one ICE sends after the answer), and sends it again when it
+        crossed with one of the far end and both were refused (491)."""
+        name = event_type.__name__
+        timeout = timeout or self.phone.timeouts.request
+        deadline = time.monotonic() + timeout
+
+        def crossed(event):
+            return (
+                isinstance(event, self.Sip)
+                and (event.message.code, event.message.cseq_method) == (491, "INVITE")
+                and event.message.direction == "RX"
+            )
+
+        def settled(event):
+            done = isinstance(event, event_type) and predicate(event)
+            return done or crossed(event)
+
+        try:
+            while (left := deadline - time.monotonic()) > 0:
+                index = len(self.timeline)
+                pause = 0.02
+                try:
+                    await self._do(action, *args)
+                except PhoneError as error:
+                    busy = error.native and error.native.status == PJ_EINVALIDOP
+                    if not busy or self.state != "CONFIRMED":
+                        raise
+                else:
+                    event = await self._wait(Event, settled, left, True, index)
+                    if not crossed(event):
+                        self._cursors[event_type] = self._cursors[Event]
+                        return event
+                    # RFC 3261, 14.1: the end that made the call waits longer
+                    pause = random.uniform(*((0, 2) if self.incoming else (2.1, 4)))
+                pause = min(pause, max(0, deadline - time.monotonic()))
+                with contextlib.suppress(WaitTimeout):  # a pause the end cuts short
+                    await self._wait(Event, lambda e: False, pause, True, index)
+        except CallFailed as error:
+            raise CallFailed(error.code, error.reason, name) from None
+        except WaitTimeout:
+            pass
+        raise WaitTimeout(name, timeout, self.state)
 
     async def wait_for(
         self, event_type: type[E], predicate=None, *, timeout=10, fail_on_end=True

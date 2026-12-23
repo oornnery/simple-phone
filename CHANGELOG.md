@@ -14,6 +14,7 @@
 - `set_presence(online, note, activity=None)` takes `"away"` or `"busy"`, sent as RPID (RFC 4480), and `AsyncPhone.Presence.activity` carries what the other side sent.
 - Fixed: an account closed and opened again at once failed with `PortInUse` for about 5 s when it had registered. It takes the next SIP port.
 - Fixed: on Python 3.11, dials started together could all pass `Limits.max_calls`.
+- Fixed: `hold()` or `unhold()` during another re-INVITE, such as the one ICE sends right after the answer, failed with `PJ_EINVALIDOP`. It now waits for that one to finish. When both ends hold at once and both are refused (491), it tries again.
 - Fixed: when both ends held and resumed a call, the audio of an end often did not come back. PJSIP gave the new audio port the number of the old one, and the library took it for the same port.
 - Fixed: a sound of `call.playing()` or `call.play()` went silent for good after a hold. It now waits during the hold and goes on from the same place, and `position()` stands still meanwhile.
 

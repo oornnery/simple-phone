@@ -21,6 +21,7 @@ import wave
 import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path
+from unittest import mock
 
 import simple_phone
 from simple_phone import (
@@ -46,6 +47,7 @@ from simple_phone.core.call import Call as Native
 from simple_phone.core.config import MAX_ACCOUNTS, MAX_CALLS, NEXT_CALL
 from simple_phone.core.profiles import ENDPOINT_FIELDS
 from simple_phone.media import noise, rms, save_wav, silence, tone
+from simple_phone.models import Native as PJError
 
 API_DOC = Path(__file__).parents[1] / "docs/api.md"
 
@@ -1296,6 +1298,60 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.1)
             levels.append((await call.levels())["rx"])
         return max(levels)
+
+    async def test_a_hold_waits_for_the_reinvite_under_way(self):
+        self.other.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+        async with self.phone.call(self.other.uri) as call:
+            for _ in range(3):
+                await call._do(lambda native: native.hold())  # not waited for
+                self.assertFalse((await call.unhold()).held)
+
+    async def test_holds_of_both_ends_that_cross(self):
+        answered = []
+
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            answered.append(event.call)
+            await event.call.answer()
+
+        async with self.phone.call(self.other.uri) as call:
+            await asyncio.sleep(0.2)  # the far end gets the ACK
+            far = answered[0]
+            events = await asyncio.gather(call.hold(), far.hold())
+            self.assertTrue(all(e.held for e in events))
+            codes = [m.code for m in call.trace]
+            self.assertIn(491, codes)  # they did cross
+
+    async def test_a_call_that_ends_between_two_tries_ends_the_hold(self):
+        answered = []
+
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            answered.append(event.call)
+            await event.call.answer()
+
+        async with self.phone.call(self.other.uri) as call:
+            await asyncio.sleep(0.2)  # the far end gets the ACK
+            far = answered[0]
+            near = asyncio.create_task(call.hold())
+            crossing = asyncio.create_task(far.hold())
+            await until(lambda: 491 in [m.code for m in call.trace])
+            await far.hangup()
+            with self.assertRaises(CallFailed):
+                await asyncio.wait_for(near, 1)
+            await asyncio.wait({crossing})
+            crossing.exception()
+
+    async def test_a_hold_behind_a_stuck_one_times_out(self):
+        self.other.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+        async with self.phone.call(self.other.uri) as call:
+
+            async def busy(*args):  # another re-INVITE never gets its answer
+                raise PhoneError("busy", PJError(70013, "PJ_EINVALIDOP", ""))
+
+            with mock.patch.object(call, "_do", busy):
+                with self.assertRaises(WaitTimeout):
+                    await call.hold(timeout=0.2)
 
     async def test_the_audio_comes_back_after_both_ends_hold(self):
         answered = []

@@ -151,7 +151,7 @@ O que uma chamada faz:
 | `reject(code=486)`, `hangup()` | Recusa; desliga e devolve o relatório |
 | `dtmf(digits, method="rfc4733")` | Envia DTMF. Métodos: `rfc4733`, `info`, `inband`. Retorna na hora; os dígitos saem um depois do outro, e desligar descarta os que faltam. Uma espera de qualquer lado também descarta os `rfc4733`; os `inband` esperam ela acabar |
 | `gather(length=None, timeout=5, finish_on="#")` | Coleta o DTMF recebido |
-| `hold()`, `unhold()` | Voltam quando o re-INVITE é respondido |
+| `hold()`, `unhold()` | Voltam quando o re-INVITE é respondido. Esperam outro que esteja em andamento e, quando as duas pontas enviam um ao mesmo tempo (491), tentam de novo depois de até 4 s |
 | `transfer(target)`, `attended_transfer(outra)` | REFER; o andamento chega como `Call.TransferStatus` |
 | `conference(outra)` | Mistura o áudio de duas chamadas |
 | `mute()`, `gain(microphone, speaker)` | Níveis |
