@@ -85,6 +85,8 @@ if [[ -n "$TARGET" ]]; then
     # 16 KB pages, which Google Play asks for
     export LDFLAGS="-Wl,-z,max-page-size=16384"
     FLAGS+=" -D__BIONIC_NO_PAGE_SIZE_MACRO"
+    # OpenSL ES: the only sound back end that needs neither the JVM nor Java
+    FLAGS+=" -DPJMEDIA_AUDIO_DEV_HAS_OPENSL=1 -DPJMEDIA_AUDIO_DEV_HAS_ANDROID_JNI=0"
     HOST_ARGS=(--host="$HOST")
 fi
 for tool in git make pkg-config swig "${CC:-cc}" "${CXX:-c++}"; do

@@ -3,10 +3,6 @@
 #define PJ_HAS_SSL_SOCK          1
 #define PJ_SSL_SOCK_IMP          PJ_SSL_SOCK_IMP_SCHANNEL
 #endif
-#ifdef __ANDROID__  /* OpenSL ES: the only one that needs neither the JVM nor Java */
-#define PJMEDIA_AUDIO_DEV_HAS_OPENSL       1
-#define PJMEDIA_AUDIO_DEV_HAS_ANDROID_JNI  0
-#endif
 #define PJSUA_MAX_ACC            64     /* upstream default: 8   */
 #define PJSUA_MAX_TRANSPORTS     64     /* upstream default: 8; one per account (pjsua2_extra.i) */
 #define PJSUA_MAX_CALLS          128    /* upstream default: 4   */
