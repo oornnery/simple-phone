@@ -22,11 +22,8 @@ class Buddy(pj.Buddy):
         config.subscribe_dlg_event = dialog
         self.create(account, config)
 
-    def renew(self):
-        if self.dialog:
-            self.updateDlgEvent()
-        else:
-            self.updatePresence()
+    def watch(self, on):
+        (self.subscribeDlgEvent if self.dialog else self.subscribePresence)(on)
 
     def onBuddyState(self):
         info = self.getInfo()  # presStatus points into it: keep it alive
@@ -70,7 +67,12 @@ class Account(pj.Account):
 
     def unsubscribe(self, uri):
         buddy = self.buddies.pop(uri, None)
+        if buddy is not None:
+            self.endpoint.renewals.forget(buddy.getId())
         destroy_native(buddy)  # ends its subscriptions
+
+    def onIncomingSubscribe(self, prm):
+        self.endpoint.renewals.subscribed(prm.fromUri)
 
     def drop_buddies(self):
         for uri in list(self.buddies):

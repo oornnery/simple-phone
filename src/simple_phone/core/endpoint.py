@@ -165,8 +165,8 @@ class Endpoint:
         self._local_tokens = count(1)
         self.created = False
         self.publishing = Publishing(self.accounts)
-        self.renewals = Renewals(self.accounts, self.set_route)
-        self.off_route = []  # accounts with the routes aside, until poll()
+        self.renewals = Renewals(self.accounts, self.routed)
+        self.off_route = []  # accounts with the routes aside
         self.closing = None  # PJSIP's last log lines, once it is closing
         self.dialogs: dict[tuple[str, str], str | None] = {}
         self.dialing: str | None = None
@@ -353,7 +353,6 @@ class Endpoint:
 
     def _close_accounts(self):
         """Drop buddies, unregister and shut down every account."""
-        self.restore_routes()
         for account in self.accounts.values():
             try:
                 account.drop_buddies()
@@ -368,10 +367,10 @@ class Endpoint:
     def poll(self, seconds=0.0, step_ms=50):
         deadline = time.monotonic() + seconds
         while True:
-            self.renewals.poll()
-            self.restore_routes()
             self.lib.libHandleEvents(step_ms)
+            self.restore_routes()  # what the callbacks put aside
             self.publishing.poll()
+            self.renewals.poll()
             if time.monotonic() >= deadline:
                 return
 
@@ -728,7 +727,6 @@ class Endpoint:
         try:
             account.drop_buddies()
             self._withdraw(account)
-            self.restore_routes()  # the next account may get its place in PJSUA
             account.shutdown()
         except pj.Error as error:
             self.warn(error.info())
@@ -782,9 +780,9 @@ class Endpoint:
         self.calls[call.ref] = call
         self.dialing = call.ref
         call.destination = destination
-        self.set_route(account.account_id, destination)
         try:
-            call.makeCall(destination, params)
+            with self.routed(account, destination):
+                call.makeCall(destination, params)
         except pj.Error:
             self.calls.pop(call.ref, None)  # its DISCONNECTED may have done it
             raise
@@ -799,12 +797,23 @@ class Endpoint:
             call.end()
 
     def set_route(self, account_id, uri):
-        """Before a request to `uri`: through the account's route, or straight."""
+        """In a callback, before a request to `uri`: through the account's route,
+        or straight. poll() brings the route back."""
         account = self.account_for(account_id)
         by_route = account.config.by_route(uri)
         pj.useRoute(account.getId(), by_route)
         if not by_route:
             self.off_route.append(account)
+
+    @contextlib.contextmanager
+    def routed(self, account, uri):
+        """The same around a request, with the route back at once: the next
+        one, or an account that gets this place in PJSUA, finds its own."""
+        self.set_route(account.account_id, uri)
+        try:
+            yield
+        finally:
+            self.restore_routes()
 
     def restore_routes(self):
         for account in self.off_route:
@@ -837,15 +846,15 @@ class Endpoint:
         if body:
             params.txOption.contentType = content_type or "text/plain"
             params.txOption.msgBody = body
-        self.set_route(account.account_id, params.txOption.targetUri)
-        account.sendRequest(params)
+        with self.routed(account, params.txOption.targetUri):
+            account.sendRequest(params)
 
     def subscribe(self, target, dialog=False, account_id=None):
         """Presence (and, with dialog, BLF) of `target`. Returns its URI."""
         account = self.account_for(account_id)
         uri = self.verified_uri(account.config.uri(target))
-        self.set_route(account.account_id, uri)
-        account.subscribe(uri, dialog)
+        with self.routed(account, uri):
+            account.subscribe(uri, dialog)
         return uri
 
     def unsubscribe(self, target, account_id=None):
@@ -858,8 +867,8 @@ class Endpoint:
     def send_typing(self, target, typing=True, account_id=None):
         account = self.account_for(account_id)
         uri = self.verified_uri(account.config.uri(target))
-        self.set_route(account.account_id, uri)
-        account.send_typing(uri, typing)
+        with self.routed(account, uri):
+            account.send_typing(uri, typing)
 
     def detect_nat(self):
         """Classify the NAT via STUN (stun_servers); the result is a Nat event."""

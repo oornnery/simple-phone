@@ -22,6 +22,7 @@ import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest import mock
+from uuid import uuid4
 
 import simple_phone
 from simple_phone import (
@@ -103,6 +104,20 @@ class SlowPeer:
         echo = [x for x in lines if x.split(":")[0].strip().lower() in names]
         status = [f"SIP/2.0 {code} Test", *echo, *headers, "Content-Length: 0", "", ""]
         self.sock.sendto("\r\n".join(status).encode(), address)
+
+    def send(self, method, uri, address, *headers, branch=None):
+        """A request of its own."""
+        request = (
+            f"{method} {uri} SIP/2.0",
+            f"Via: SIP/2.0/UDP {self.uri.partition('@')[2]};branch={branch or f'z9hG4bK{uuid4().hex}'}",
+            f"CSeq: 1 {method}",
+            f"Contact: <{self.uri}>",
+            *headers,
+            "Content-Length: 0",
+            "",
+            "",
+        )
+        self.sock.sendto("\r\n".join(request).encode(), address)
 
     def serve(self, refuse=lambda text: False):
         """Take every request, as a registrar does, but the ones to refuse
@@ -1941,35 +1956,87 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         port = server.sock.getsockname()[1]
         settings = replace(local("1003", "c", 46400), port=port)
         account = await self.phone.account(settings)
-        for dialog in (False, True):
-            with self.subTest(dialog=dialog):
-                await account.subscribe(there.uri, dialog=dialog)
-                lines, address = await there.receive()
-                lines = [f"{x};tag=far" if x.startswith("To:") else x for x in lines]
-                expires = "Expires: 300", f"Contact: <{there.uri}>"
-                there.answer((lines, address), 200, *expires)
-                named = dict(x.split(": ", 1) for x in lines[1:] if ": " in x)
-                notify = (
-                    f"NOTIFY {named['Contact'].strip('<>')} SIP/2.0",
-                    f"Via: SIP/2.0/UDP {there.uri[9:]};branch=z9hG4bK{dialog}",
-                    f"From: {named['To']}",
-                    f"To: {named['From']}",
-                    f"Call-ID: {named['Call-ID']}",
-                    "CSeq: 1 NOTIFY",
-                    f"Event: {named['Event']}",
-                    "Subscription-State: terminated;reason=timeout",
-                    f"Contact: <{there.uri}>",
-                    "Content-Length: 0",
-                    "",
-                    "",
-                )
-                there.sock.sendto("\r\n".join(notify).encode(), address)
-                again, _ = await there.receive()  # PJSUA waits 0.5 s
-                self.assertTrue(again[0].startswith(f"SUBSCRIBE {there.uri}"))
+
+        async def ended(event, why):
+            """The first subscription, that `there` accepts and ends."""
+            await account.subscribe(there.uri, dialog=event == "dialog")
+            lines, address = await there.receive()
+            lines = [f"{x};tag=far" if x.startswith("To:") else x for x in lines]
+            headers = "Expires: 300", f"Contact: <{there.uri}>"
+            there.answer((lines, address), 200, *headers)
+            named = dict(x.split(": ", 1) for x in lines[1:] if ": " in x)
+            there.send(
+                "NOTIFY",
+                named["Contact"].strip("<>"),
+                address,
+                f"From: {named['To']}",
+                f"To: {named['From']}",
+                f"Call-ID: {named['Call-ID']}",
+                f"Event: {event}",
+                f"Subscription-State: terminated;reason={why}",
+            )
+            return address
+
+        async def renewed():
+            lines, _ = await there.receive()
+            self.assertTrue(lines[0].startswith(f"SUBSCRIBE {there.uri}"), lines[0])
+
+        for event in ("presence", "dialog"):
+            with self.subTest(event=event):
+                await ended(event, "timeout")
+                await renewed()  # PJSUA says 0.5 s
                 await account.unsubscribe(there.uri)
+        # It subscribes to us: PJSUA does the same at once
+        address = await ended("presence", "probation;retry-after=60")
+        await asyncio.sleep(0.2)  # the NOTIFY is in
+        there.send(
+            "SUBSCRIBE",
+            account.uri,
+            address,
+            f'From: "sip:201@pbx.local" <{there.uri}>;tag=new',
+            f"To: <{account.uri}>",
+            "Call-ID: from-there",
+            "Event: presence",
+            "Expires: 300",
+        )
+        while True:  # our NOTIFY comes too
+            lines, _ = await there.receive()
+            if lines[0].startswith("SUBSCRIBE"):
+                break
         server.sock.settimeout(0.7)  # past the time of PJSUA's own renewal
         with self.assertRaises(TimeoutError):
             server.sock.recvfrom(65535)
+
+    async def test_a_name_that_looks_like_the_log_ends_no_subscription(self):
+        server, there = SlowPeer(), SlowPeer()
+        self.addCleanup(server.sock.close)
+        self.addCleanup(there.sock.close)
+        port = server.sock.getsockname()[1]
+        settings = replace(local("1003", "c", 46400), port=port)
+        account = await self.phone.account(settings)
+        await account.subscribe(there.uri)
+        lines, address = await there.receive()
+        lines = [f"{x};tag=far" if x.startswith("To:") else x for x in lines]
+        headers = "Expires: 300", f"Contact: <{there.uri}>"
+        there.answer((lines, address), 200, *headers)
+        ended = collect(account, Call.Ended)
+        for method in ("INVITE", "CANCEL"):
+            there.send(
+                method,
+                account.uri,
+                address,
+                f'From: "Resubscribing buddy id 0 in 600000 ms" <{there.uri}>;tag=x',
+                f"To: <{account.uri}>",
+                "Call-ID: forged",
+                branch="z9hG4bKforged",
+            )
+            await asyncio.sleep(0.3)
+        await until(lambda: ended)
+        there.sock.settimeout(0.7)
+        with self.assertRaises(TimeoutError):
+            while True:
+                data = there.sock.recv(65535).decode()
+                self.assertFalse(data.startswith("SUBSCRIBE"), data)
 
     async def test_an_account_takes_no_route_from_the_one_closed_before(self):
         far = SlowPeer()  # another host and port: straight there
