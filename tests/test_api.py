@@ -1290,8 +1290,9 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
             await call.mute()  # the far end hears nothing, nor does the file
             await asyncio.sleep(1)
             await call.mute(False)
+            # a slow machine takes longer; closing the file is not in it
+            elapsed = time.monotonic() - started
             await call.record(None)
-            elapsed = time.monotonic() - started  # a slow machine takes longer
             mixed = self.folder / "both.wav"
             await call.record(mixed, mix="both")
             await asyncio.sleep(0.7)

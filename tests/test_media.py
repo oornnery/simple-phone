@@ -217,7 +217,8 @@ class MediaTest(unittest.IsolatedAsyncioTestCase):
             await self.incoming.send("wav", self.noise)
             self.assertRegex(await listening, r"s of speech$")
 
-            hearing = asyncio.ensure_future(loudness(self.incoming, 0.8))
+            hearing = asyncio.ensure_future(loudness(self.incoming, 1.5))
+            await asyncio.sleep(0)  # listen first: the tone lasts 0.1 s
             await call.dtmf("5", method="inband")  # tones inside the audio
             self.assertGreater(await hearing, 100)
 
