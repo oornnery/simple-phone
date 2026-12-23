@@ -47,6 +47,7 @@ O Asterisk roda na rede do host, então SIP e RTP não precisam de mapeamento de
 | `PJSIP_TLS` | `1` | `0` compila sem TLS e sem OpenSSL |
 | `OPENSSL_VERSION` | `3.5.10` | A versão do OpenSSL embutida (Linux, macOS) |
 | `PJSIP_JOBS` | `nproc` | Jobs paralelos do make |
+| `PJSIP_TARGET` | esta máquina | `android-x86_64` ou `android-arm64_v8a`: compila para o Android com o NDK |
 
 Use o mesmo `PJSIP_TLS` no `dev.sh` e no `build.sh`. O `--check` compara versão, limites, TLS e o wrapper, e nunca reaproveita um prefixo que não bate.
 
@@ -66,6 +67,18 @@ uv build --wheel                      # o setup.py liga as .lib de build\pjproje
 Pelo WSL, `bash scripts/ci-windows.sh` copia o checkout para `C:\sp\simple-phone` (`WIN_DIR`) e roda lá o `scripts\ci-windows.bat`: PJSIP, wheel, a conferência dele, os testes PJSUA2 e unitários, os mesmos passos da publicação. No Linux, o `check.sh` também confere os tipos para Windows e roda os testes do comando em cp1252, a codificação de um pipe do Windows.
 
 `PJSIP_SRC` aponta para outro checkout do PJPROJECT, `SWIG` para outro swig.exe. O build de Windows tem só os codecs embutidos do PJSIP (sem opus), e o TLS do Schannel.
+
+## Android
+
+O build segue a [RFC 0002](rfc/0002-mobile-wheels.md): `arm64_v8a` (celulares) e `x86_64` (emulador), API level 24, Python 3.13 a 3.15. O `.github/workflows/android.yml` gera os dois, roda os testes no emulador com o `x86_64` e deixa os wheels como artefatos da execução. Eles não vão para o PyPI e não seguram uma publicação.
+
+No Linux, com o SDK do Android em `ANDROID_HOME`, SWIG e Java:
+
+```bash
+CIBW_ARCHS=x86_64 CIBW_ENVIRONMENT="PJSIP_PREFIX=/tmp/pjsip-android PJSIP_TARGET=android-x86_64" uvx cibuildwheel --platform android
+```
+
+Para usar um deles num app, baixe o artefato da arquitetura e aponte o pip para a pasta: `--find-links <pasta>`. O som passa pelo OpenSL ES, os codecs são os embutidos do PJSIP (sem opus) e o TLS é o OpenSSL ligado no wheel. O app pede ao usuário a permissão `RECORD_AUDIO` e precisa de `INTERNET`.
 
 ## CI
 

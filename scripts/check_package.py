@@ -3,12 +3,15 @@
 import argparse
 import ast
 import re
+import struct
 from email.parser import Parser
 from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src"
+PT_LOAD = 1
+ANDROID_PAGE = 16384
 
 
 def project_version():
@@ -46,6 +49,22 @@ def clean_build():
                 print(f"Removed obsolete build module: {relative}")
 
 
+def check_page_size(name, library):
+    """Google Play takes only libraries that load on 16 KB pages."""
+    # ELF64, little-endian: where the program headers are, their size and count
+    (start,), (size, count) = (
+        struct.unpack_from("<Q", library, 32),
+        struct.unpack_from("<HH", library, 54),
+    )
+    for header in range(start, start + size * count, size):
+        kind, alignment = (
+            struct.unpack_from("<I", library, header)[0],
+            struct.unpack_from("<Q", library, header + 48)[0],
+        )
+        if kind == PT_LOAD and alignment < ANDROID_PAGE:
+            raise ValueError(f"{name}: segment aligned to {alignment} bytes")
+
+
 def check_wheel(path, version):
     with ZipFile(path) as archive:
         names = set(archive.namelist())
@@ -64,6 +83,10 @@ def check_wheel(path, version):
             for n in names
         ):
             raise ValueError(f"{path}: native extension missing")
+        if "-android_" in path.name:
+            for name in names:
+                if name.endswith(".so"):
+                    check_page_size(name, archive.read(name))
         forbidden = [n for n in names if n.endswith((".cpp", ".h", ".pyc"))]
         if forbidden:
             raise ValueError(

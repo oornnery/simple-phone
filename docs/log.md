@@ -1,5 +1,16 @@
 # Log
 
+## 2026-12-23
+
+- Did: Android wheels in CI, `arm64_v8a` and `x86_64` (issues 12 and 13, RFC 0002). Real calls on 127.0.0.1 pass on the emulator, on Python 3.13 to 3.15.
+- What the open build points of RFC 0002 turned out to be:
+  - `./configure --host=<triple>` with the NDK's own compilers is enough; `configure-android` is not needed.
+  - PJSIP 2.18 needs no patch for 16 KB pages: the two flags do it, and `check_package.py` checks each segment of the library.
+  - The C++ runtime is linked into the extension (`-static-libstdc++`): cibuildwheel's repair step adds no `libc++_shared.so`.
+  - The Android settings stay in `build_pjsip.sh`, not in `config_site.h`: the limits are the same on every system, and `--check` compares that file.
+  - PJLIB makes each Call-ID in Java there (`guid_android.c`), which has no JVM when Python loads the extension: the build takes the generator in C (`guid_simple.c`).
+  - Loopback SIP and RTP work inside the emulator, and the GitHub Linux runners accelerate it (KVM).
+
 ## 2026-12-22
 
 - Bug: the calls a transfer starts (REFER, Replaces) had no `Call` in the API → the hub adopted a call only on `Incoming`, which neither emits → `child_call()` emits `Phone.Transferred` and the hub adopts on it; `test_conference_dump_duration_and_attended_transfer` hangs one up through its `Call`.

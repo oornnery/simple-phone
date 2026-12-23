@@ -1,0 +1,46 @@
+name: android
+
+# The Android wheels (docs/rfc/0002-mobile-wheels.md), apart from release.yml:
+# they are artifacts of this workflow, do not go to PyPI and do not hold a release.
+# x86_64 is tested on the emulator; arm64_v8a is only built.
+on:
+  push:
+    branches: [main, "spike/**"]
+    paths-ignore: &text-only
+      - "**.md"
+      - "docs/**"
+      - "examples/api/**"
+      - "LICENSE"
+  pull_request:
+    paths-ignore: *text-only
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64_v8a]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pypa/cibuildwheel@v4.3.5
+        env:
+          CIBW_PLATFORM: android
+          CIBW_ARCHS: ${{ matrix.arch }}
+          CIBW_ENVIRONMENT: PJSIP_PREFIX=/tmp/pjsip-android PJSIP_TARGET=android-${{ matrix.arch }}
+      - name: Wheel contents
+        run: python3 scripts/check_package.py wheelhouse/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error

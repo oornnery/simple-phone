@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Android wheels (`arm64_v8a` and `x86_64`, Python 3.13 to 3.15), as artifacts of the `android` workflow and not on PyPI yet: calls with the app open, sound through OpenSL ES.
 - **Breaking:** `Call.DtmfSent` comes once per digit, when the digit starts to go out, with `digit`, `method` and `duration_ms`. It came once per `dtmf()`, with all of them in `digits`. `call.dtmf_sent` has the digits that went out, so it fills up as they do.
 - `Call.DtmfEnded` tells when a received digit ends and its `duration_ms`; `Call.Dtmf` still comes when it starts. `report.raw["dtmf_sent"]` lists the digits sent, as `dtmf_received` does for the others.
 - `Settings.capture_rtp` keeps the RTP and RTCP packets of a call, with time, direction and both addresses: `call.rtp`, and `Call.Rtp` as they come. `call.trace.save("call.pcapng", rtp=call.rtp)` puts them in the same capture as the SIP. Off by default.

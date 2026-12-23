@@ -64,4 +64,5 @@ Run Python with `.venv/bin/python`, not `uv run`. `uv run` may rebuild the nativ
 - Codecs: only PJSIP's built-in ones (no opus). TLS is Schannel, the system's: it ignores certificate files.
 - The tests run as on Linux; the ALSA sound-card tests are skipped.
 - macOS: `scripts/build_pjsip.sh` builds PJSIP with CoreAudio (keep it free of GNU-only tools); cibuildwheel does it on `macos-15`, arm64 only. No opus. CI has no sound card there.
+- Android: `PJSIP_TARGET` in `scripts/build_pjsip.sh`, tested on the emulator by `android.yml`, which does not hold a release. Python loads the extension with `dlopen`, so PJLIB never gets the JVM: anything of PJSIP that calls Java (the JNI sound device, its GUID generator) crashes until the pointer is handed over.
 - WSL with `networkingMode=mirrored` makes Windows refuse UDP ports from 46000 up: tests that use them fail on such a host, not on CI.

@@ -47,6 +47,7 @@ Asterisk runs on the host network, so SIP and RTP need no port mapping. `ASTERIS
 | `PJSIP_TLS` | `1` | `0` builds without TLS, and without OpenSSL |
 | `OPENSSL_VERSION` | `3.5.10` | The OpenSSL release linked in (Linux, macOS) |
 | `PJSIP_JOBS` | `nproc` | Parallel make jobs |
+| `PJSIP_TARGET` | this machine | `android-x86_64` or `android-arm64_v8a`: cross-build with the NDK |
 
 Use the same `PJSIP_TLS` for `dev.sh` and `build.sh`. `--check` compares version, limits, TLS and the wrapper, and never reuses a prefix that does not match.
 
@@ -66,6 +67,18 @@ uv build --wheel                      # setup.py links build\pjproject's .lib fi
 From WSL, `bash scripts/ci-windows.sh` copies the checkout to `C:\sp\simple-phone` (`WIN_DIR`) and runs `scripts\ci-windows.bat` there: PJSIP, the wheel, its check, the PJSUA2 and unit tests, the same steps as the release. On Linux, `check.sh` also type-checks for Windows and runs the command's tests in cp1252, the encoding of a Windows pipe.
 
 `PJSIP_SRC` points at another PJPROJECT checkout, `SWIG` at another swig.exe. The Windows build has PJSIP's built-in codecs only (no opus), and TLS from Schannel.
+
+## Android
+
+The build follows [RFC 0002](rfc/0002-mobile-wheels.md): `arm64_v8a` (phones) and `x86_64` (emulator), API level 24, Python 3.13 to 3.15. `.github/workflows/android.yml` builds both, runs the tests on the emulator with `x86_64`, and leaves the wheels as artifacts of the run. They do not go to PyPI and do not hold a release.
+
+On Linux, with the Android SDK in `ANDROID_HOME`, SWIG and Java:
+
+```bash
+CIBW_ARCHS=x86_64 CIBW_ENVIRONMENT="PJSIP_PREFIX=/tmp/pjsip-android PJSIP_TARGET=android-x86_64" uvx cibuildwheel --platform android
+```
+
+To use one in an app, download the artifact of its architecture and point pip at the folder: `--find-links <folder>`. The sound goes through OpenSL ES, codecs are PJSIP's built-in ones (no opus), and TLS is the OpenSSL linked in. The app asks the user for the `RECORD_AUDIO` permission and needs `INTERNET`.
 
 ## CI
 

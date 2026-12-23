@@ -107,3 +107,11 @@ before-all = "pipx install swig && bash scripts/build_pjsip.sh"
 archs = ["AMD64"]
 # Once: SWIG, then PJSIP with MSBuild and the wrapper (scripts/build_pjsip.ps1).
 before-all = "pip install swig && pwsh -NoProfile -File scripts/build_pjsip.ps1"
+
+[tool.cibuildwheel.android]
+# One architecture per run: the workflow (android.yml) sets it, with PJSIP_TARGET.
+build = "cp313-* cp314-* cp315-*"
+before-all = "pipx install swig && bash scripts/build_pjsip.sh"
+# The emulator runs only `python -m` or `python -c`, and no subprocesses
+# (test_cli, test_network).
+test-command = "python -m unittest discover -s tests -t tests -p test_[ams]*.py -v"

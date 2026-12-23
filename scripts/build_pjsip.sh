@@ -3,6 +3,8 @@
 # PJSIP_VERSION=2.18; PJSIP_TLS=1|0; PJSIP_JOBS=<parallel make jobs>
 # OPENSSL_VERSION=3.5.10 (LTS), built static into the prefix when TLS is on.
 # PJSIP_PREFIX=<repo>/build/pjsip; PJSIP_SRC=<repo>/build/pjproject
+# PJSIP_TARGET=android-x86_64|android-arm64_v8a cross-builds with the NDK of
+# ANDROID_HOME (unset: this machine).
 # --check only validates existing outputs; it never downloads or compiles.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,6 +20,13 @@ TLS="${PJSIP_TLS:-1}"
 OPENSSL_VERSION="${OPENSSL_VERSION:-3.5.10}"
 OPENSSL_SRC="$ROOT/build/openssl"
 SSL_PREFIX="$PREFIX/openssl"
+TARGET="${PJSIP_TARGET:-}"
+case "$TARGET" in
+    "") ;;
+    android-x86_64) HOST=x86_64-linux-android; SSL_TARGET=android-x86_64 ;;
+    android-arm64_v8a) HOST=aarch64-linux-android; SSL_TARGET=android-arm64 ;;
+    *) echo "Unknown PJSIP_TARGET: $TARGET" >&2; exit 2 ;;
+esac
 case "$TLS" in 0|1) ;; *) echo "PJSIP_TLS must be 0 or 1" >&2; exit 2 ;; esac
 case "${1:-}" in
     ""|--check) ;;
@@ -58,6 +67,28 @@ if [[ "${1:-}" == --check ]]; then
     check_outputs
     exit
 fi
+HOST_ARGS=()
+FLAGS="-O2 -fPIC -DNDEBUG"
+if [[ -n "$TARGET" ]]; then
+    # The NDK and the API level that CPython's Android/android-env.sh uses.
+    NDK_VERSION=27.3.13750724
+    API="${ANDROID_API_LEVEL:-24}"
+    export ANDROID_NDK_ROOT="${ANDROID_HOME:?}/ndk/$NDK_VERSION"
+    if [[ ! -f "$ANDROID_NDK_ROOT/package.xml" ]]; then
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+    fi
+    TOOLS="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+    export PATH="$TOOLS:$PATH"
+    export CC="$TOOLS/$HOST$API-clang" CXX="$TOOLS/$HOST$API-clang++"
+    export AR="$TOOLS/llvm-ar" RANLIB="$TOOLS/llvm-ranlib"
+    export TARGET_ABI="${TARGET#android-}"
+    # 16 KB pages, which Google Play asks for
+    export LDFLAGS="-Wl,-z,max-page-size=16384"
+    FLAGS+=" -D__BIONIC_NO_PAGE_SIZE_MACRO"
+    # OpenSL ES: the only sound back end that needs neither the JVM nor Java
+    FLAGS+=" -DPJMEDIA_AUDIO_DEV_HAS_OPENSL=1 -DPJMEDIA_AUDIO_DEV_HAS_ANDROID_JNI=0"
+    HOST_ARGS=(--host="$HOST")
+fi
 for tool in git make pkg-config swig "${CC:-cc}" "${CXX:-c++}"; do
     command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 1; }
 done
@@ -67,7 +98,7 @@ if (( swig_major < 4 || (swig_major == 4 && swig_minor < 2) )); then
     echo "SWIG >= 4.2 required; found $swig_version" >&2
     exit 1
 fi
-if [[ "$(uname)" == Linux ]]; then  # macOS uses CoreAudio
+if [[ "$(uname)" == Linux && -z "$TARGET" ]]; then  # macOS uses CoreAudio
     pkg-config --exists alsa || { echo "Install the ALSA development headers first." >&2; exit 1; }
 fi
 JOBS="${PJSIP_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
@@ -86,7 +117,8 @@ build_openssl() {
     fi
     (
         cd "$source"
-        ./Configure --prefix="$SSL_PREFIX" --openssldir=/etc/ssl --libdir=lib \
+        ./Configure ${SSL_TARGET:+"$SSL_TARGET" "-D__ANDROID_API__=$API"} \
+            --prefix="$SSL_PREFIX" --openssldir=/etc/ssl --libdir=lib \
             no-shared no-module no-apps no-tests no-docs -fPIC
         make -j"$JOBS"
         make install_dev
@@ -98,7 +130,11 @@ if [[ "$TLS" == 1 ]]; then
     SSL_ARGS=(--with-ssl="$SSL_PREFIX")
     # A static libcrypto needs dlopen and pthread, not in libc before glibc 2.34
     # (manylinux_2_28): without them, configure finds no OpenSSL.
-    [[ "$(uname)" != Linux ]] || SSL_ARGS+=(LIBS="-ldl -lpthread")
+    if [[ -n "$TARGET" ]]; then
+        SSL_ARGS+=(LIBS="-ldl")
+    elif [[ "$(uname)" == Linux ]]; then
+        SSL_ARGS+=(LIBS="-ldl -lpthread")
+    fi
 fi
 if [[ ! -d "$SRC" ]]; then
     git clone --depth 1 --branch "$VERSION" https://github.com/pjsip/pjproject.git "$SRC"
@@ -121,8 +157,14 @@ if [[ -f "$SRC/build.mak" ]]; then
 fi
 cp "$ROOT/packaging/config_site.h" "$SRC/pjlib/include/pj/config_site.h"
 cd "$SRC"
-./configure --prefix="$PREFIX" --disable-video "${SSL_ARGS[@]}" \
-    CFLAGS="-O2 -fPIC -DNDEBUG" CXXFLAGS="-O2 -fPIC -DNDEBUG"
+./configure ${HOST_ARGS[@]+"${HOST_ARGS[@]}"} --prefix="$PREFIX" --disable-video \
+    "${SSL_ARGS[@]}" CFLAGS="$FLAGS" CXXFLAGS="$FLAGS"
+if [[ -n "$TARGET" ]]; then
+    # guid_android.c asks Java for each Call-ID. Python loads the extension with
+    # dlopen, so PJLIB has no JVM: use the generator written in C.
+    sed -i 's/guid_android\.o/guid_simple.o/' pjlib/build/os-auto.mak
+    grep -q 'guid_simple\.o' pjlib/build/os-auto.mak
+fi
 make dep
 make -j"$JOBS"
 make install
