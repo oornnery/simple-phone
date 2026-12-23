@@ -1,10 +1,11 @@
 """RTP/RTCP counters from PJSIP turned into plain dicts, plus an estimated MOS."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
-def utc_now():
-    return datetime.now(timezone.utc).isoformat()
+def utc_now(late=0.0):
+    """Now, or `late` seconds ago."""
+    return (datetime.now(timezone.utc) - timedelta(seconds=late)).isoformat()
 
 
 def millis(stat):

@@ -810,6 +810,7 @@ class Call(pj.Call):
         match method:
             case "inband":
                 self.play_digits(digits)
+                self.tones_next = max(self.tones_next, time.monotonic())
                 self.tones_due += digits
             case "rfc4733":
                 self.dialDtmf(digits)  # PJMEDIA logs each one: Endpoint.stream_log
@@ -823,10 +824,11 @@ class Call(pj.Call):
             case _:
                 raise ValueError("DTMF method must be rfc4733, info or inband")
 
-    def digit_sent(self, digit, method, duration):
+    def digit_sent(self, digit, method, duration, late=0.0):
+        """A digit started to go out, `late` seconds ago."""
         fields = {"digit": digit, "method": method, "duration_ms": duration}
-        self.dtmf_sent.append({"at": utc_now(), **fields})
-        self.emit(C.DtmfSent, **fields)
+        self.dtmf_sent.append({"at": utc_now(late), **fields})
+        self.emit(C.DtmfSent, at=time.time() - late, **fields)
 
     def poll_tones(self):
         """Report the in-band digits that have started to sound. The generator
@@ -838,9 +840,9 @@ class Call(pj.Call):
             return
         while self.tones_due and self.tones_next <= now and not self.ended_at:
             digit, self.tones_due = self.tones_due[0], self.tones_due[1:]
-            self.tones_next = max(self.tones_next, since)
+            late = now - self.tones_next  # this thread may have been busy
             self.tones_next += (INBAND_MS + INBAND_GAP_MS) / 1000
-            self.digit_sent(digit, "inband", INBAND_MS)
+            self.digit_sent(digit, "inband", INBAND_MS, late)
 
     def hold(self):
         self.setHold(call_op())

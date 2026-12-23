@@ -350,6 +350,7 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ours.duration_ms, end.duration_ms)
 
             await call.dtmf("67", method="inband")
+            await self.phone._run(time.sleep, 0.5)  # the times hold when it is busy
             await until(lambda: len(sent) == 7)
             self.assertEqual(sent[-1].method, "inband")
             self.assertAlmostEqual(sent[6].at - sent[5].at, 0.2, delta=0.06)
