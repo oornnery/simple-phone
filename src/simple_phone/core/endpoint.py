@@ -31,6 +31,7 @@ from .config import (
 from .profiles import ENDPOINT_FIELDS
 from .publishing import Publishing
 from .recording import Recording
+from .renewals import Renewals
 from .sdp import codec_names
 from .sip import dialog_state, parse_trace
 
@@ -96,6 +97,7 @@ class LogWriter(pj.LogWriter):
             else:
                 endpoint.stream_log(entry.msg)
                 endpoint.publish_log(entry.msg)
+                endpoint.renewals.log(entry.msg)
             if endpoint.closing is not None:
                 endpoint.closing.append(entry.msg.rstrip("\n"))
             if entry.level <= endpoint.config.log_level:
@@ -163,6 +165,7 @@ class Endpoint:
         self._local_tokens = count(1)
         self.created = False
         self.publishing = Publishing(self.accounts)
+        self.renewals = Renewals(self.accounts, self.set_route)
         self.off_route = []  # accounts with the routes aside, until poll()
         self.closing = None  # PJSIP's last log lines, once it is closing
         self.dialogs: dict[tuple[str, str], str | None] = {}
@@ -365,6 +368,7 @@ class Endpoint:
     def poll(self, seconds=0.0, step_ms=50):
         deadline = time.monotonic() + seconds
         while True:
+            self.renewals.poll()
             self.restore_routes()
             self.lib.libHandleEvents(step_ms)
             self.publishing.poll()
@@ -841,8 +845,6 @@ class Endpoint:
         account = self.account_for(account_id)
         uri = self.verified_uri(account.config.uri(target))
         self.set_route(account.account_id, uri)
-        # shortcut: a subscription to another host that ends and starts again by
-        # itself takes the route; watch it from an account of that host instead
         account.subscribe(uri, dialog)
         return uri
 

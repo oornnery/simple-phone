@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Calls, messages, subscriptions, MWI and PUBLISH go to the `server`, `port` and `transport` of the account, as the REGISTER did. Without a `proxy`, they went to port 5060 of the `domain` over UDP, also from a TLS account. A dialed URI with another host or port still goes straight there.
+- Calls, messages, subscriptions, MWI and PUBLISH go to the `server`, `port` and `transport` of the account, as the REGISTER did. Without a `proxy`, they went to port 5060 of the `domain` over UDP, also from a TLS account. A dialed URI with another host or port still goes straight there, and so does a subscription to one, also when it ends and starts again.
 - `Call.Redirected.target` has the port of the URI. It came without it.
 - `Settings.publish` sends the offline presence again, with its note and activity, after each REGISTER that opens a new publication. Only the online one was sent.
 - `AsyncPhone.PublishFailed` comes from the right account when two of them have the same user and domain, and when an account closes while the server does not answer. Closing an account waits up to 1 s for the answer to its last PUBLISH.

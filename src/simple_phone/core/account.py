@@ -16,11 +16,17 @@ class Buddy(pj.Buddy):
 
     def __init__(self, account, uri, presence=False, dialog=False):
         super().__init__()
-        self.account, self.uri = account, uri
+        self.account, self.uri, self.dialog = account, uri, dialog
         config = pj.BuddyConfig()
         config.uri, config.subscribe = uri, presence
         config.subscribe_dlg_event = dialog
         self.create(account, config)
+
+    def renew(self):
+        if self.dialog:
+            self.updateDlgEvent()
+        else:
+            self.updatePresence()
 
     def onBuddyState(self):
         info = self.getInfo()  # presStatus points into it: keep it alive

@@ -1934,6 +1934,43 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         told = [e.target for e in call.timeline if isinstance(e, Call.Redirected)]
         self.assertEqual(told, [f"<{there.uri}>"])
 
+    async def test_a_subscription_to_another_server_is_renewed_there(self):
+        server, there = SlowPeer(), SlowPeer()
+        self.addCleanup(server.sock.close)
+        self.addCleanup(there.sock.close)
+        port = server.sock.getsockname()[1]
+        settings = replace(local("1003", "c", 46400), port=port)
+        account = await self.phone.account(settings)
+        for dialog in (False, True):
+            with self.subTest(dialog=dialog):
+                await account.subscribe(there.uri, dialog=dialog)
+                lines, address = await there.receive()
+                lines = [f"{x};tag=far" if x.startswith("To:") else x for x in lines]
+                expires = "Expires: 300", f"Contact: <{there.uri}>"
+                there.answer((lines, address), 200, *expires)
+                named = dict(x.split(": ", 1) for x in lines[1:] if ": " in x)
+                notify = (
+                    f"NOTIFY {named['Contact'].strip('<>')} SIP/2.0",
+                    f"Via: SIP/2.0/UDP {there.uri[9:]};branch=z9hG4bK{dialog}",
+                    f"From: {named['To']}",
+                    f"To: {named['From']}",
+                    f"Call-ID: {named['Call-ID']}",
+                    "CSeq: 1 NOTIFY",
+                    f"Event: {named['Event']}",
+                    "Subscription-State: terminated;reason=timeout",
+                    f"Contact: <{there.uri}>",
+                    "Content-Length: 0",
+                    "",
+                    "",
+                )
+                there.sock.sendto("\r\n".join(notify).encode(), address)
+                again, _ = await there.receive()  # PJSUA waits 0.5 s
+                self.assertTrue(again[0].startswith(f"SUBSCRIBE {there.uri}"))
+                await account.unsubscribe(there.uri)
+        server.sock.settimeout(0.7)  # past the time of PJSUA's own renewal
+        with self.assertRaises(TimeoutError):
+            server.sock.recvfrom(65535)
+
     async def test_an_account_takes_no_route_from_the_one_closed_before(self):
         far = SlowPeer()  # another host and port: straight there
         self.addCleanup(far.sock.close)
