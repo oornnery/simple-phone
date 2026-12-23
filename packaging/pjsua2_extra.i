@@ -128,7 +128,67 @@ void routeIncomingByTransport()
 }
 %}
 
+%{
+// Moves the hidden routes (Config.route) of one list to the front of another.
+static void moveHidden(pjsip_hdr *from, pjsip_hdr *to)
+{
+    const pj_str_t HIDE = pj_str((char*)"hide");
+    pjsip_hdr *next;
+    for (pjsip_hdr *hdr = from->next; hdr != from; hdr = next) {
+        next = hdr->next;
+        if (hdr->type != PJSIP_H_ROUTE)
+            continue;
+        pjsip_uri *uri = ((pjsip_route_hdr*)hdr)->name_addr.uri;
+        if (!PJSIP_URI_SCHEME_IS_SIP(uri))
+            continue;
+        pjsip_sip_uri *sip = (pjsip_sip_uri*)pjsip_uri_get_uri(uri);
+        if (pjsip_param_find(&sip->other_param, &HIDE)) {
+            pj_list_erase(hdr);
+            pj_list_push_front(to, hdr);
+        }
+    }
+}
+%}
+
 %inline %{
+// The routes of an account apply to all it sends, and PJSUA has no option for
+// one request: `on` false puts the hidden one aside, true brings it back.
+void useRoute(int acc_id, bool on)
+{
+    static pjsip_hdr aside[PJSUA_MAX_ACC];
+    if (!pjsua_acc_is_valid(acc_id))
+        return;
+    pjsip_hdr *routes = (pjsip_hdr*)&pjsua_var.acc[acc_id].route_set;
+    pjsip_hdr *kept = &aside[acc_id];
+    if (!kept->next)
+        pj_list_init(kept);
+    if (on)
+        pj_list_merge_first(routes, kept);
+    else
+        moveHidden(routes, kept);
+}
+
+// A call has its own copy of the routes, and PJSIP sends the same INVITE again
+// after a 3xx. These two only from onCallRedirected: it has the dialog locked.
+void leaveRoute(int call_id)
+{
+    pjsip_inv_session *inv = pjsua_var.calls[call_id].inv;
+    pjsip_hdr dropped;
+    pj_list_init(&dropped);
+    moveHidden((pjsip_hdr*)&inv->dlg->route_set, &dropped);
+    moveHidden((pjsip_hdr*)&inv->invite_req->msg->hdr, &dropped);
+}
+
+// Where the 3xx points: OnCallRedirectedParam.targetUri comes without the port.
+std::string redirectTarget(int call_id)
+{
+    char uri[PJSIP_MAX_URL_SIZE];
+    int len = pjsip_uri_print(PJSIP_URI_IN_REQ_URI,
+        pjsua_var.calls[call_id].inv->dlg->target_set.current->uri,
+        uri, sizeof(uri));
+    return std::string(uri, len > 0 ? len : 0);
+}
+
 // The PUBLISH session of an account, 0 when it has none: PJSUA drops it when
 // the server refuses, and says which account in no callback nor log line.
 long long publishSession(int acc_id)

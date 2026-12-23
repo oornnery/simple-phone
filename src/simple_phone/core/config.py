@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 AUTO_CODECS = ("PCMA", "PCMU")  # what codec="auto" means
@@ -14,6 +15,8 @@ MEDIA_PORTS_PER_CALL = 8  # call, stream, tap, sink, player, recorder, tones, pl
 DTMF_DIGITS = set("0123456789*#ABCD")
 PRACK = ("off", "mandatory", "optional")  # in PJSUA_100REL_* order
 SESSION_TIMER = ("off", "optional", "required", "always")  # PJSUA_SIP_TIMER_*
+# Not sips: that one asks for TLS on the whole way, and goes as it is
+HOST_PORT = re.compile(r"\bsip:(?:[^@>]*@)?(\[[^\]]+\]|[^:;?>]+)(?::(\d+))?", re.I)
 CHOICES = {
     "transport": ("udp", "tcp", "tls"),
     "media": MEDIA_MODES,
@@ -180,3 +183,24 @@ class Config:
         if "@" in target:
             return f"sip:{target}"
         return f"sip:{target}@{self.domain}"
+
+    @property
+    def route(self) -> str:
+        """Where the requests of the account go: `proxy`, or its server. `hide`
+        is PJSIP's: it follows the route and writes no Route header."""
+        if self.proxy:
+            return self.proxy
+        kind = "" if self.transport == "udp" else f";transport={self.transport}"
+        return f"<sip:{self.server}:{self.port}{kind};lr;hide>"
+
+    def by_route(self, uri) -> bool:
+        """Whether a request to `uri` takes the route. Without a proxy, a URI
+        with another host or port goes straight there."""
+        if self.proxy:
+            return True
+        found = HOST_PORT.search(uri)
+        if found is None:
+            return False
+        host, port = found[1].lower(), int(found[2] or self.port)
+        hosts = (self.server.lower(), (self.domain or self.server).lower())
+        return host in hosts and port == self.port

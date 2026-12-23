@@ -164,6 +164,7 @@ class Call(pj.Call):
         self.outgoing = not self.pending
         self.tsx_ids, self.tsx_count = {}, count(1)
         self.sent_tsx = None  # set by onCallTsxState while sendRequest() runs
+        self.destination = None  # where to dial, until the INVITE has its route
         self.state = "INCOMING" if self.pending else "CALLING"
         self.held = False
         self.muted = False
@@ -262,6 +263,9 @@ class Call(pj.Call):
     def onCallSdpCreated(self, prm):
         names = codec_names(self.config.codec)
         prm.sdp.wholeSdp = keep_codecs(prm.sdp.wholeSdp, names)
+        if self.destination:  # PJSUA reads the route next, maybe after STUN or TURN
+            self.endpoint.set_route(self.account_id, self.destination)
+            self.destination = None
 
     def onCallState(self, prm):
         info = self.getInfo()
@@ -431,13 +435,18 @@ class Call(pj.Call):
     def onCallRedirected(self, prm):
         # 3xx: follow only when asked to, like follow_redirects in httpx.
         follow = self.config.follow_redirects
-        self.emit(C.Redirected, target=prm.targetUri, followed=follow)
+        target = f"<{pj.redirectTarget(self.getId())}>"
+        self.emit(C.Redirected, target=target, followed=follow)
+        if follow and not self.config.by_route(target):
+            pj.leaveRoute(self.getId())
         return pj.PJSIP_REDIRECT_ACCEPT if follow else pj.PJSIP_REDIRECT_STOP
 
     def onCallTransferRequest(self, prm):
         accepted = self.config.accept_transfers
         if accepted:
-            prm.newCall = self.endpoint.child_call(self, incoming=False)
+            prm.newCall = child = self.endpoint.child_call(self, incoming=False)
+            child.destination = prm.dstUri
+            self.endpoint.set_route(self.account_id, prm.dstUri)
             prm.opt.textCount = int(self.config.text)
         else:
             prm.statusCode = 603

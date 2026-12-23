@@ -29,7 +29,7 @@ The most used settings:
 | Setting | Meaning | Default |
 |---|---|---|
 | `server`, `user` | Registrar and extension | required |
-| `port`, `domain`, `proxy`, `auth_user` | Registrar port, identity domain, outbound proxy, Digest login | 5060, `server`, none, `user` |
+| `port`, `domain`, `proxy`, `auth_user` | Port of `server`, identity domain, outbound proxy, Digest login. Calls, messages and subscriptions go to `server:port` over `transport`, as the REGISTER does, or through `proxy`. A URI with another host or port goes straight there, unless there is a `proxy` | 5060, `server`, none, `user` |
 | `register` | Send REGISTER. `False` for a trunk, or for calls between local accounts | `True` |
 | `transport` | `udp`, `tcp`, `tls`, for each account. See [TLS](#tls) | `udp` |
 | `tls_ca_file`, `tls_verify`, `tls_cert_file`, `tls_key_file` | Who signs the server's certificate; whether to check it; the certificate and key we present (PEM) | the system's, `True`, none |
@@ -42,7 +42,7 @@ The most used settings:
 | `srtp`, `ice`, `stun_servers`, `public_address` | Media security and NAT | off |
 | `prack`, `session_timer` | 100rel and RFC 4028: `off`, `optional`, ... | `off` |
 | `text`, `mwi` | Offer real-time text; subscribe to voicemail status | `False` |
-| `publish` | Send to the server, with PUBLISH (RFC 3903), what `set_presence()` says, once the account is registered, and again after it registers anew. It goes to `domain`, or through `proxy`, as calls do. Without it, only who subscribes to this account directly sees it | `False` |
+| `publish` | Send to the server, with PUBLISH (RFC 3903), what `set_presence()` says, once the account is registered, and again after it registers anew. It goes where calls do. Without it, only who subscribes to this account directly sees it | `False` |
 | `follow_redirects`, `accept_transfers` | Follow a 3xx; accept a REFER | `False`, `True` |
 | `compact_headers` | Send header names in compact form (`i:`, `f:`, `v:`...). Applies to every account of the process | `False` |
 | `user_agent` | `User-Agent` header on every request (REGISTER, INVITE...). Applies to every account of the process | none: PJSUA2 sends no `User-Agent` |

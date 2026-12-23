@@ -124,7 +124,7 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 
 | Setting | Use |
 |---|---|
-| `server`, `user`, `port`, `domain`, `proxy`, `auth_user` | Where and as whom to register |
+| `server`, `user`, `port`, `domain`, `proxy`, `auth_user` | Where and as whom to register; dialed numbers go there too |
 | `register=False` | A trunk authenticated by IP, or local accounts |
 | `transport` | `udp` (default), `tcp`, `tls` with `port=5061`; each account has its own. A self-signed PBX needs `tls_ca_file` |
 | `local_port`, `rtp_port` | SIP port (5070) and the first RTP port (40000), with `rtp_range` (100) after it: raise that for more than 50 calls on one account; each extra account takes the next free SIP port |

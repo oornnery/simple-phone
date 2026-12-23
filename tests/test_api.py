@@ -1872,24 +1872,105 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         rtcp = {p.direction for p in call.rtp if p.kind == "RTCP"}
         self.assertEqual(rtcp, {"TX", "RX"})
 
-    @unittest.skipIf(sys.platform == "win32", "Schannel takes no certificate file")
-    @unittest.skipUnless(shutil.which("openssl"), "makes the certificate")
-    async def test_the_rtp_capture_with_srtp_is_decrypted(self):
+    async def tls(self):
+        """Settings of an account over TLS, with a certificate of its own."""
         if not (await self.phone.capabilities()).tls:
-            self.skipTest("SRTP needs TLS")
+            self.skipTest("this build has no TLS")
         key, cert = self.folder / "key.pem", self.folder / "cert.pem"
         subprocess.run(
             ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
              "-subj", "/CN=127.0.0.1", "-keyout", key, "-out", cert],
             check=True, capture_output=True,
         )  # fmt: skip
-        call, sizes = await self.carried(
-            transport="tls",
-            tls_verify=False,
-            tls_cert_file=str(cert),
-            tls_key_file=str(key),
-            srtp="mandatory",
+        return {
+            "transport": "tls",
+            "tls_verify": False,
+            "tls_cert_file": str(cert),
+            "tls_key_file": str(key),
+            "srtp": "mandatory",
+        }
+
+    async def dial_the_server(self, **settings):
+        """A number and a message, to a server on a port of its own."""
+        server = await self.phone.account(
+            replace(local("600", "s", 46400, port=5094), **settings)
         )
+        account = await self.phone.account(
+            replace(local("1003", "c", 46600, port=5095), **settings), port=5094
+        )
+        texts = collect(server, AsyncPhone.Message)
+
+        @server.on(AsyncPhone.Incoming)
+        async def answer(event):
+            await event.call.answer(media="echo")
+
+        async with account.call("600") as call:
+            self.assertNotIn("\r\nRoute:", call.trace[0].raw)  # PJSIP's own hint
+        self.assertEqual((await account.message("600", "hello")).code, 200)
+        await until(lambda: texts)
+
+    async def test_a_number_goes_to_the_port_of_the_server(self):
+        await self.dial_the_server()
+
+    @unittest.skipIf(sys.platform == "win32", "Schannel takes no certificate file")
+    @unittest.skipUnless(shutil.which("openssl"), "makes the certificate")
+    async def test_a_number_goes_over_the_tls_of_the_account(self):
+        await self.dial_the_server(**await self.tls())
+
+    async def test_a_redirected_call_leaves_the_server_for_another_one(self):
+        server, there = SlowPeer(), SlowPeer()
+        self.addCleanup(server.sock.close)
+        self.addCleanup(there.sock.close)
+        port = server.sock.getsockname()[1]
+        settings = replace(local("1003", "c", 46400), port=port, follow_redirects=True)
+        account = await self.phone.account(settings)
+        dialing = asyncio.create_task(account.dial("600"))
+        server.answer(await server.receive(), 302, f"Contact: <{there.uri}>")
+        invite = await there.receive()
+        self.assertTrue(invite[0][0].startswith(f"INVITE {there.uri}"), invite[0][0])
+        there.answer(invite, 486)
+        call = await dialing
+        self.assertEqual((await call.ended()).code, 486)
+        told = [e.target for e in call.timeline if isinstance(e, Call.Redirected)]
+        self.assertEqual(told, [f"<{there.uri}>"])
+
+    async def test_an_account_takes_no_route_from_the_one_closed_before(self):
+        far = SlowPeer()  # another host and port: straight there
+        self.addCleanup(far.sock.close)
+        for _ in range(3):
+            account = await self.phone.account(local("1003", "c", 46400, port=5095))
+            core = self.phone._hub.engine.endpoint  # both in one turn of the engine
+
+            def leave():
+                core.send_typing(far.uri, account_id="c")  # noqa: B023
+                core.close_account("c")  # noqa: B023
+                return list(core.off_route)  # noqa: B023
+
+            self.assertEqual(await self.phone._run(leave), [])
+            await account.close()
+        await self.dial_the_server()
+
+    async def test_the_subscriptions_go_to_the_port_of_the_server(self):
+        server, got = SlowPeer(), []
+        self.addCleanup(server.sock.close)
+
+        def keep(text):
+            got.append(text.split()[0])
+            return False
+
+        server.serve(keep)
+        port = server.sock.getsockname()[1]
+        account = await self.phone.account(
+            replace(local("1003", "c", 46400), mwi=True, publish=True, port=port)
+        )
+        await account.register()
+        await account.set_presence(True)
+        await until(lambda: {"REGISTER", "PUBLISH", "SUBSCRIBE"} <= set(got))
+
+    @unittest.skipIf(sys.platform == "win32", "Schannel takes no certificate file")
+    @unittest.skipUnless(shutil.which("openssl"), "makes the certificate")
+    async def test_the_rtp_capture_with_srtp_is_decrypted(self):
+        call, sizes = await self.carried(**await self.tls())
         self.assertIn("RTP/SAVP", call.trace[0].raw)
         self.assertEqual(sizes, {12 + 160})  # without SRTP's authentication tag
 

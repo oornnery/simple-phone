@@ -36,6 +36,8 @@ Todo evento traz `account_id`, `ref` (o id da chamada) e `call_id` (o Call-ID do
 
 O trace SIP vem do log do PJSIP (nível 4). O `LogWriter` interpreta cada mensagem (`core/sip.py`), e `Endpoint.sip_identity` decide a que conta e chamada ela pertence. O mesmo parser lê o estado de BLF dos NOTIFY de dialog-event, porque o PJSUA2 não expõe o dialog-info.
 
+O PJSUA só manda o REGISTER para o `registrarUri`; o resto vai para onde a URI diz. Por isso uma conta sem `proxy` ganha uma rota para `server:port;transport` (`Config.route`), com o `hide` do PJSIP: ele segue a rota e não a escreve na mensagem. O PJSUA aplica a rota a tudo o que a conta envia, então o `Endpoint.set_route()` a põe de lado antes de um pedido para outro host ou outra porta, e o `poll()` a traz de volta. A chamada guarda a própria cópia da rota, que o `Call.onCallRedirected` tira quando um 3xx aponta para outro lugar.
+
 O PJSUA só avisa um PUBLISH recusado numa linha do log, sem dizer a conta. O `core/publishing.py` compara as sessões de publicação das contas (`publishSession`, em `packaging/pjsua2_extra.i`) antes e depois dessa linha: a conta que perdeu a sessão é a recusada. Depois de cada `libHandleEvents()` ele também procura sessões novas, para enviar a presença offline, que o PJSUA não envia.
 
 Com `Settings.capture_rtp`, o `Call.onCreateMediaTransport` põe um transporte de mídia nosso (`RtpCapture`, em `packaging/pjsua2_extra.i`) entre o fluxo e o do PJSIP. Ele copia cada pacote em C++, sem o GIL, e a thread do motor recolhe as cópias a cada `stats_interval`. O PJSUA cria o SRTP antes de nos chamar, então as cópias não estão cifradas.

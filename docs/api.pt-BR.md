@@ -29,7 +29,7 @@ As configurações mais usadas:
 | Campo | Significado | Padrão |
 |---|---|---|
 | `server`, `user` | Registrador e ramal | obrigatórios |
-| `port`, `domain`, `proxy`, `auth_user` | Porta do registrador, domínio da identidade, proxy de saída, login Digest | 5060, `server`, nenhum, `user` |
+| `port`, `domain`, `proxy`, `auth_user` | Porta do `server`, domínio da identidade, proxy de saída, login Digest. Chamadas, mensagens e assinaturas vão para `server:port` pelo `transport`, como o REGISTER, ou pelo `proxy`. Uma URI com outro host ou outra porta vai direto para lá, a não ser que haja um `proxy` | 5060, `server`, nenhum, `user` |
 | `register` | Envia REGISTER. `False` para trunk, ou para chamadas entre contas locais | `True` |
 | `transport` | `udp`, `tcp`, `tls`, para cada conta. Veja [TLS](#tls) | `udp` |
 | `tls_ca_file`, `tls_verify`, `tls_cert_file`, `tls_key_file` | Quem assina o certificado do servidor; se ele é conferido; o certificado e a chave que apresentamos (PEM) | os do sistema, `True`, nenhum |
@@ -42,7 +42,7 @@ As configurações mais usadas:
 | `srtp`, `ice`, `stun_servers`, `public_address` | Segurança da mídia e NAT | desligados |
 | `prack`, `session_timer` | 100rel e RFC 4028: `off`, `optional`, ... | `off` |
 | `text`, `mwi` | Oferece texto em tempo real; assina o estado da caixa postal | `False` |
-| `publish` | Envia ao servidor, com PUBLISH (RFC 3903), o que `set_presence()` diz, depois que a conta registra, e de novo quando ela volta a registrar. Vai para o `domain`, ou pelo `proxy`, como as chamadas. Sem ele, só vê quem assina direto nesta conta | `False` |
+| `publish` | Envia ao servidor, com PUBLISH (RFC 3903), o que `set_presence()` diz, depois que a conta registra, e de novo quando ela volta a registrar. Vai para onde vão as chamadas. Sem ele, só vê quem assina direto nesta conta | `False` |
 | `follow_redirects`, `accept_transfers` | Segue um 3xx; aceita um REFER | `False`, `True` |
 | `compact_headers` | Envia os nomes de header na forma compacta (`i:`, `f:`, `v:`...). Vale para todas as contas do processo | `False` |
 | `user_agent` | Header `User-Agent` em toda requisição (REGISTER, INVITE...). Vale para todas as contas do processo | nenhum: o PJSUA2 não envia `User-Agent` |

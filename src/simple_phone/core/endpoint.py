@@ -163,6 +163,7 @@ class Endpoint:
         self._local_tokens = count(1)
         self.created = False
         self.publishing = Publishing(self.accounts)
+        self.off_route = []  # accounts with the routes aside, until poll()
         self.closing = None  # PJSIP's last log lines, once it is closing
         self.dialogs: dict[tuple[str, str], str | None] = {}
         self.dialing: str | None = None
@@ -349,6 +350,7 @@ class Endpoint:
 
     def _close_accounts(self):
         """Drop buddies, unregister and shut down every account."""
+        self.restore_routes()
         for account in self.accounts.values():
             try:
                 account.drop_buddies()
@@ -363,6 +365,7 @@ class Endpoint:
     def poll(self, seconds=0.0, step_ms=50):
         deadline = time.monotonic() + seconds
         while True:
+            self.restore_routes()
             self.lib.libHandleEvents(step_ms)
             self.publishing.poll()
             if time.monotonic() >= deadline:
@@ -649,8 +652,9 @@ class Endpoint:
             config.sipConfig.authCreds.append(
                 pj.AuthCredInfo("digest", "*", opt.auth_user or opt.user, 0, password)
             )
-        if opt.proxy:
-            config.sipConfig.proxies.append(opt.proxy)
+        config.sipConfig.proxies.append(opt.route)
+        if not opt.proxy:  # registrarUri says it already
+            config.regConfig.proxyUse = 0
         config.mediaConfig.transportConfig.port = opt.rtp_port
         config.mediaConfig.transportConfig.portRange = opt.rtp_range
         config.mediaConfig.transportConfig.publicAddress = opt.public_address
@@ -720,6 +724,7 @@ class Endpoint:
         try:
             account.drop_buddies()
             self._withdraw(account)
+            self.restore_routes()  # the next account may get its place in PJSUA
             account.shutdown()
         except pj.Error as error:
             self.warn(error.info())
@@ -772,6 +777,8 @@ class Endpoint:
         add_headers(params.txOption.headers, headers)
         self.calls[call.ref] = call
         self.dialing = call.ref
+        call.destination = destination
+        self.set_route(account.account_id, destination)
         try:
             call.makeCall(destination, params)
         except pj.Error:
@@ -786,6 +793,19 @@ class Endpoint:
         call = self.calls.get(ref)
         if call is not None and not call.ended_at:
             call.end()
+
+    def set_route(self, account_id, uri):
+        """Before a request to `uri`: through the account's route, or straight."""
+        account = self.account_for(account_id)
+        by_route = account.config.by_route(uri)
+        pj.useRoute(account.getId(), by_route)
+        if not by_route:
+            self.off_route.append(account)
+
+    def restore_routes(self):
+        for account in self.off_route:
+            pj.useRoute(account.getId(), True)
+        self.off_route.clear()
 
     def verified_uri(self, uri):
         if self.lib.utilVerifySipUri(uri) != 0:
@@ -813,12 +833,16 @@ class Endpoint:
         if body:
             params.txOption.contentType = content_type or "text/plain"
             params.txOption.msgBody = body
+        self.set_route(account.account_id, params.txOption.targetUri)
         account.sendRequest(params)
 
     def subscribe(self, target, dialog=False, account_id=None):
         """Presence (and, with dialog, BLF) of `target`. Returns its URI."""
         account = self.account_for(account_id)
         uri = self.verified_uri(account.config.uri(target))
+        self.set_route(account.account_id, uri)
+        # shortcut: a subscription to another host that ends and starts again by
+        # itself takes the route; watch it from an account of that host instead
         account.subscribe(uri, dialog)
         return uri
 
@@ -831,7 +855,9 @@ class Endpoint:
 
     def send_typing(self, target, typing=True, account_id=None):
         account = self.account_for(account_id)
-        account.send_typing(self.verified_uri(account.config.uri(target)), typing)
+        uri = self.verified_uri(account.config.uri(target))
+        self.set_route(account.account_id, uri)
+        account.send_typing(uri, typing)
 
     def detect_nat(self):
         """Classify the NAT via STUN (stun_servers); the result is a Nat event."""
