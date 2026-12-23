@@ -730,6 +730,76 @@ class LimitsTest(unittest.IsolatedAsyncioTestCase):
             await second.hangup()
             self.assertGreaterEqual(time.monotonic() - started, 0.2)  # 5 per second
 
+    async def test_an_account_keeps_its_pace_after_waiting_for_the_phone(self):
+        for limits in (Limits(max_calls=3), Limits(max_calls=9, calls_per_second=20)):
+            async with AsyncPhone(local("1001", "a", 46000), limits=limits) as phone:
+                phone.on(AsyncPhone.Incoming)(lambda e: e.call.answer(media="echo"))
+                slow = await phone.account(
+                    local("1002", "b", 46200),
+                    limits=Limits(max_calls=3, calls_per_second=2),
+                )
+                sent = []
+
+                async def dial():
+                    call = await slow.dial(phone.uri)  # noqa: B023
+                    sent.append(time.monotonic())  # noqa: B023
+                    return call
+
+                busy = [await phone.dial(phone.uri) for _ in range(3)]
+                for call in busy:
+                    await call.answered()
+                waiting = [asyncio.create_task(dial()) for _ in range(3)]
+                await asyncio.sleep(1.2)  # their turns pass, with no slot
+                for call in busy:
+                    await call.hangup()
+                await asyncio.gather(*waiting)
+                for before, after in itertools.pairwise(sorted(sent)):
+                    self.assertGreater(after - before, 0.4)
+
+    async def test_an_account_with_limits_of_its_own(self):
+        limits = Limits(max_calls=3)
+        async with AsyncPhone(local("1001", "a", 46000), limits=limits) as phone:
+            phone.on(AsyncPhone.Incoming)(lambda e: e.call.answer(media="echo"))
+            small = await phone.account(
+                local("1002", "b", 46200), limits=Limits(max_calls=1)
+            )
+            slow = await phone.account(
+                local("1003", "c", 46400),
+                limits=Limits(max_calls=5, calls_per_second=1),
+            )
+            other = await phone.account(local("1004", "d", 46600))
+            for account in (small, slow, other):
+                account.timeouts = Timeouts(pool=0.5)
+
+            first = await small.dial(phone.uri)
+            with self.assertRaises(PoolTimeout):
+                await small.dial(phone.uri)  # its one slot is busy
+            second = await other.dial(phone.uri)  # and another account dials
+            await second.hangup()
+
+            # Waiting for its own pacing, an account holds no slot of the phone.
+            queue = [asyncio.create_task(slow.dial(phone.uri)) for _ in range(3)]
+            await asyncio.sleep(0.2)
+            self.assertEqual([task.done() for task in queue], [True, False, False])
+            third = await other.dial(phone.uri)
+            with self.assertRaises(PoolTimeout):  # inside the 3 of the phone
+                await other.dial(phone.uri)
+            for call in (first, third):
+                await call.hangup()
+            started = time.monotonic()
+            calls = await asyncio.gather(*queue)
+            self.assertGreater(time.monotonic() - started, 0.5)
+            await asyncio.gather(*(call.hangup() for call in calls))
+
+            task = asyncio.create_task(small.dial(phone.uri))
+            await asyncio.sleep(0)
+            task.cancel()  # a dial given up gives its slot back
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            async with small.call(phone.uri):
+                pass
+            self.assertEqual(sum(phone._hub.queued.values()), 0)
+
     async def test_64_accounts_and_80_call_legs(self):
         limits = Limits(max_calls=128)
         async with AsyncPhone(local("1001", "a", 20000), limits=limits) as phone:

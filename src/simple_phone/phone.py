@@ -20,6 +20,7 @@ import inspect
 import logging
 import os
 import sys
+from collections import Counter
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import replace
 from functools import partial
@@ -180,7 +181,9 @@ class AsyncPhone(PhoneEvents):
         if s.user and s.register and s.auto_register:
             await self.wait_registered()
 
-    async def account(self, settings=None, *, password=None, **fields) -> AsyncPhone:
+    async def account(
+        self, settings=None, *, password=None, limits=None, **fields
+    ) -> AsyncPhone:
         """Another identity on this endpoint, with its own SIP port (the next
         free one), RTP range and calls.
 
@@ -188,6 +191,8 @@ class AsyncPhone(PhoneEvents):
             await phone.account("1002.json")  # a JSON or TOML profile
             await phone.account(Settings(...))
             async with await phone.account(user="1002") as far:  # closed after it
+
+        limits: slots and pacing of its own, inside the phone's.
         """
         hub = self._require()
         given = settings, password, fields
@@ -206,7 +211,7 @@ class AsyncPhone(PhoneEvents):
         other = AsyncPhone(
             replace(settings, local_port=port),
             password=password,
-            limits=self.limits,
+            limits=limits or hub.limits,
             timeouts=self.timeouts,
             stt=self.stt,
             tts=self.tts,
@@ -656,7 +661,8 @@ class _Hub:
         # An incoming INVITE is logged before PJSIP creates its call:
         # (account_id or None, Call-ID) -> those events, until Phone.Incoming.
         self.early: dict = {}
-        self.next_dial = 0.0  # calls_per_second pacing
+        self.next_dial = {}  # account_id (None: the phone) -> the next call
+        self.queued = Counter()  # account_id -> dials in its slots, not yet in ours
         self.slots_changed = asyncio.Event()
         self.unsubscribe = engine.subscribe(self._from_engine)
 
@@ -664,26 +670,62 @@ class _Hub:
 
     async def acquire(self, call, timeout):
         """A slot for `call` (Limits.max_calls), then the pacing of
-        calls_per_second. The call holds the slot from here on."""
-
-        async def free():
-            while self.outgoing() >= self.limits.max_calls:
-                self.slots_changed.clear()
-                await self.slots_changed.wait()
-
+        calls_per_second. The call holds the slot from here on. An account
+        with limits of its own goes through them first, so that its queue
+        takes no slot from the other accounts."""
+        phone, own = call.phone, call.phone.limits
+        left = timeout
+        key = None
+        if own is not self.limits:
+            key = phone.account_id
+            left = await self._slot(
+                lambda: self.outgoing(phone) + self.queued[key] < own.max_calls,
+                left,
+                timeout,
+            )
+        self.queued[key] += 1
         try:
-            await asyncio.wait_for(free(), timeout)
+            while True:
+                left = await self._slot(
+                    lambda: self.outgoing() < self.limits.max_calls, left, timeout
+                )
+                early = self.next_dial.get(key, 0) - self.loop.time()
+                if key is None or early <= 0:
+                    break
+                await asyncio.sleep(early)  # its own pace, holding no slot of ours
+            self.calls[call.ref] = call
+        finally:
+            self.queued[key] -= 1
+            self.slots_changed.set()
+        now = self.loop.time()
+        start = max(now, self.next_dial.get(None, now))
+        for name, limits in ((None, self.limits), (key, own)):
+            if limits.calls_per_second:
+                self.next_dial[name] = start + 1 / limits.calls_per_second
+        await asyncio.sleep(start - now)
+
+    async def _slot(self, free, left, timeout):
+        """Wait until free(). Returns what remains of `left`, the part of
+        `timeout` not yet spent."""
+        started = self.loop.time()
+        try:
+            # not wait_for(): on 3.11 it checks in a task of its own, and
+            # several dials would find the same slot free
+            async with asyncio.timeout(left):
+                while not free():
+                    self.slots_changed.clear()
+                    await self.slots_changed.wait()
         except TimeoutError:
             raise PoolTimeout("a free call slot", timeout) from None
-        self.calls[call.ref] = call
-        if self.limits.calls_per_second:
-            now = self.loop.time()
-            start = max(now, self.next_dial)
-            self.next_dial = start + 1 / self.limits.calls_per_second
-            await asyncio.sleep(start - now)
+        return left and max(0, left - (self.loop.time() - started))
 
-    def outgoing(self):
-        return sum(1 for call in self.calls.values() if not call.incoming)
+    def outgoing(self, phone=None):
+        """Dialed calls, of one account or of all."""
+        return sum(
+            1
+            for call in self.calls.values()
+            if not call.incoming and phone in (None, call.phone)
+        )
 
     def free_port(self, port):
         """`port`, or the next one that no account has (0: any)."""

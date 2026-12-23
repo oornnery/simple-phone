@@ -77,6 +77,8 @@ Many calls at once, within limits (SIPp's `-l` and `-r`):
 from simple_phone import Limits
 
 phone = AsyncPhone(..., limits=Limits(max_calls=10, calls_per_second=2))
+# slots of its own, inside the 10 of the phone
+trunk = await phone.account(user="2001", limits=Limits(max_calls=2))
 results = await phone.dial_all(targets, handler)  # [(target, result or exception)]
 ```
 

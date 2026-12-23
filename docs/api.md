@@ -73,7 +73,7 @@ async with AsyncPhone(stun_servers=("stun.example.com",)) as phone:
 
 Calls, `register()`, presence and requests belong to the accounts; on that phone they raise `PhoneError`. `play()`, `configure()` for the devices, `devices()`, `capabilities()` and `nat_type()` are its own.
 
-`Limits(max_calls=4, calls_per_second=None)` paces outgoing calls: `dial()` waits for a free slot and raises `PoolTimeout` after `Timeouts.pool` seconds. `Timeouts(register=30, setup=30, pool=30, request=10)` sets the default waits.
+`Limits(max_calls=4, calls_per_second=None)` paces outgoing calls: `dial()` waits for a free slot and raises `PoolTimeout` after `Timeouts.pool` seconds. They count the calls of every account together. `phone.account(..., limits=Limits(max_calls=2))` gives that account slots and pacing of its own, inside the phone's, for a trunk that takes two calls. `Timeouts(register=30, setup=30, pool=30, request=10)` sets the default waits.
 
 ### When a setting takes effect
 

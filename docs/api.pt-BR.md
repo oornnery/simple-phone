@@ -73,7 +73,7 @@ async with AsyncPhone(stun_servers=("stun.example.com",)) as phone:
 
 Chamadas, `register()`, presença e requisições são das contas; nesse telefone elas levantam `PhoneError`. `play()`, `configure()` dos dispositivos, `devices()`, `capabilities()` e `nat_type()` são dele.
 
-`Limits(max_calls=4, calls_per_second=None)` dita o ritmo das chamadas feitas: `dial()` espera uma vaga e levanta `PoolTimeout` depois de `Timeouts.pool` segundos. `Timeouts(register=30, setup=30, pool=30, request=10)` define as esperas padrão.
+`Limits(max_calls=4, calls_per_second=None)` dita o ritmo das chamadas feitas: `dial()` espera uma vaga e levanta `PoolTimeout` depois de `Timeouts.pool` segundos. Eles contam juntas as chamadas de todas as contas. `phone.account(..., limits=Limits(max_calls=2))` dá àquela conta vagas e ritmo próprios, dentro dos do telefone, para um tronco que aceita duas chamadas. `Timeouts(register=30, setup=30, pool=30, request=10)` define as esperas padrão.
 
 ### Quando uma configuração passa a valer
 
