@@ -128,7 +128,7 @@ Keyword arguments of `AsyncPhone` are the fields of `Settings`. The password is 
 | `local_port`, `rtp_port` | SIP port (5070) and the first RTP port (40000), with `rtp_range` (100) after it: raise that for more than 50 calls on one account; each extra account takes the next free SIP port |
 | `media` + `wav` | What a call sends: `silent` (default), `echo`, `wav`, `mic` |
 | `record`, `speaker` | Save received audio to a WAV; play it on the sound card |
-| `codec` | `auto`, or a list such as `G722,PCMU`, for each account and, with `configure()`, each call |
+| `codec` | `auto`, or a list such as `G722,PCMU`, for each account; `phone.dial(target, codec="PCMA")` (also `call()`, `dial_all()`) for one call |
 | `amd` | Classify who answered outgoing calls (on by default) |
 | `stun_servers`, `public_address`, `ice`, `srtp` | NAT and media security |
 | `user_agent` | `User-Agent` header on every request; none by default |

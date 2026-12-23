@@ -5,6 +5,7 @@
 - **Breaking:** `Call.DtmfSent` comes once per digit, when the digit starts to go out, with `digit`, `method` and `duration_ms`. It came once per `dtmf()`, with all of them in `digits`. `call.dtmf_sent` has the digits that went out, so it fills up as they do.
 - `Call.DtmfEnded` tells when a received digit ends and its `duration_ms`; `Call.Dtmf` still comes when it starts. `report.raw["dtmf_sent"]` lists the digits sent, as `dtmf_received` does for the others.
 - `Settings.capture_rtp` keeps the RTP and RTCP packets of a call, with time, direction and both addresses: `call.rtp`, and `Call.Rtp` as they come. `call.trace.save("call.pcapng", rtp=call.rtp)` puts them in the same capture as the SIP. Off by default.
+- `phone.dial()`, `call()` and `dial_all()` take `codec=`, for that call only, in place of `Settings.codec`.
 - `set_presence(online, note, activity=None)` takes `"away"` or `"busy"`, sent as RPID (RFC 4480), and `AsyncPhone.Presence.activity` carries what the other side sent.
 - Fixed: when both ends held and resumed a call, the audio of an end often did not come back. PJSIP gave the new audio port the number of the old one, and the library took it for the same port.
 - Fixed: a sound of `call.playing()` or `call.play()` went silent for good after a hold. It now waits during the hold and goes on from the same place, and `position()` stands still meanwhile.

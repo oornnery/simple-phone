@@ -684,15 +684,20 @@ class Endpoint:
         account = self.account_for(account_id)
         account.setRegistration(active)
 
-    def start_call(self, target, headers=(), account_id=None, ref=None):
-        """Dial; the call takes `ref` (or a new one). Returns the URI dialed."""
+    def start_call(self, target, headers=(), account_id=None, ref=None, codec=None):
+        """Dial; the call takes `ref` (or a new one) and `codec` (or its
+        account's). Returns the URI dialed."""
         self.reap()
         if len(self.calls) >= self.config.max_calls:
             raise RuntimeError("Call limit reached")
         account = self.account_for(account_id)
         destination = self.verified_uri(account.config.uri(target))
+        if codec is not None:
+            self.enable_codecs(codec)
         self.setup_audio(account.config)
         call = Call(account, self, ref=ref)
+        if codec is not None:
+            call.config = replace(call.config, codec=codec)
         params = call.media_op()
         add_headers(params.txOption.headers, headers)
         self.calls[call.ref] = call

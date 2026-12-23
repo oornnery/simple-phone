@@ -109,6 +109,8 @@ await call.answered(timeout=30)  # or CallFailed, or WaitTimeout
 report = await call.hangup()
 ```
 
+`dial()`, `call()` and `dial_all()` take `codec=`, for that call only, in place of `Settings.codec`: `await phone.dial("1002", codec="G722,PCMA")`. A name this build does not have raises `ValueError` before the INVITE.
+
 Incoming calls arrive as events, or one at a time:
 
 ```python

@@ -9,6 +9,7 @@
 - Did: `Call.DtmfEnded` with the duration, `Call.DtmfSent` per digit (issue 29). Why: Sonare shows each digit with direction, method, time and duration. PJSIP has no callback for a queued digit that goes out, only a line in its log, so the core reads that line; the in-band tones are timed by the clock. `test_each_digit_has_its_method_time_and_duration` compares the events with what the far end gets, and `test_a_digit_dropped_by_a_hold_is_not_reported_as_sent` covers the digits a hold drops.
 - Did: `capture_rtp`, `call.rtp`, `Call.Rtp` and `trace.save(rtp=)` (issue 28), as data and not a file: the application chooses where they go. Why: Sonare exports a call with its audio in one capture. The copies come from a media transport of ours, above SRTP because PJSUA creates that first.
 - Checked: `tshark` reads the SIP and both RTP streams of a local SRTP call from the saved file, none lost.
+- Did: `codec=` in `dial()`, `call()` and `dial_all()` (issue 31). Why: Sonare tries which codecs a route accepts, with calls at the same time on one account.
 - Did: `set_presence(activity=)` and `Presence.activity`, "away" and "busy" (issue 24). Why: they had to go in the note, as text to guess back.
 - Bug: `playing()` silent after a hold (issue 22) → `wire()` did not connect the players of `play()` → the core keeps which plays are sounding and wires them; the Playback waits while the call's media is not active; `test_playing_goes_on_after_a_hold`.
 

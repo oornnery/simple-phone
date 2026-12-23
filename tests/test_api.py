@@ -1292,6 +1292,43 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         length = re.search(rb"Content-Length:\s*(\d+)", payload)[1]
         self.assertEqual(int(length), len(body))  # it follows what was removed
 
+    async def test_each_call_offers_its_own_codec(self):
+        @self.other.on(AsyncPhone.Incoming)
+        async def answer(event):
+            await event.call.answer(media="echo")
+
+        await self.other.configure(codec="PCMA,PCMU,G722")
+        async with (
+            self.phone.call(self.other.uri, codec="PCMU") as one,
+            self.phone.call(self.other.uri, codec="G722,PCMA") as two,
+        ):
+            await asyncio.gather(one.hold(), two.hold())  # the re-INVITE too
+            await asyncio.gather(one.unhold(), two.unhold())
+        for call, payloads in ((one, ["0"]), (two, ["9", "8"])):
+            offers = [
+                m.raw
+                for m in call.trace
+                if m.direction == "TX" and m.method == "INVITE" and "m=audio" in m.raw
+            ]
+            self.assertEqual(len(offers), 3)
+            for offer in offers:
+                media = re.search(r"m=audio \d+ \S+ (.*)", offer)[1].split()
+                self.assertEqual([p for p in media if int(p) < 96], payloads)
+        self.assertEqual(one.report.stats.codec, "PCMU")
+        self.assertEqual(two.report.stats.codec, "G722")
+
+        call = await self.phone.dial(self.other.uri)  # the account's setting
+        await call.answered()
+        await call.hangup()
+        self.assertEqual(call.report.stats.codec, "PCMA")
+
+        events = []
+        self.other.on(AsyncPhone.Incoming)(events.append)
+        with self.assertRaisesRegex(ValueError, "NOPE"):
+            await self.phone.dial(self.other.uri, codec="NOPE")
+        await asyncio.sleep(0.2)
+        self.assertEqual(events, [])  # no INVITE went out
+
     async def test_the_rtp_of_a_call_goes_in_the_capture(self):
         answered = []
 
