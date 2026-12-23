@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.37
 
 - Calls, messages, subscriptions, MWI and PUBLISH go to the `server`, `port` and `transport` of the account, as the REGISTER did. Without a `proxy`, they went to port 5060 of the `domain` over UDP, also from a TLS account. A dialed URI with another host or port still goes straight there, and so does a subscription to one, also when it ends and starts again.
 - `Call.Redirected.target` has the port of the URI. It came without it.
