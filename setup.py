@@ -38,6 +38,9 @@ def link_args():
         args.append(found[0] if found else arg)
     if sys.platform == "darwin":  # strip symbols: Apple ld and GNU ld differ
         return [*args, "-Wl,-x"]
+    if sys.platform == "android":  # no C++ runtime to ship in the wheel
+        args = [a for a in args if a not in ("-lstdc++", "-lc++")]
+        args.append("-static-libstdc++")
     # exclude-libs: some Pythons carry an OpenSSL of their own in the program
     # (uv's do), and its symbols would replace the ones linked in here.
     return [*args, "-Wl,--strip-all", "-Wl,--exclude-libs,ALL"]

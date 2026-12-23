@@ -107,3 +107,10 @@ before-all = "pipx install swig && bash scripts/build_pjsip.sh"
 archs = ["AMD64"]
 # Once: SWIG, then PJSIP with MSBuild and the wrapper (scripts/build_pjsip.ps1).
 before-all = "pip install swig && pwsh -NoProfile -File scripts/build_pjsip.ps1"
+
+[tool.cibuildwheel.android]
+archs = ["x86_64"]
+environment = { PJSIP_PREFIX = "/tmp/pjsip-android", PJSIP_TARGET = "android-x86_64" }
+before-all = "pipx install swig && bash scripts/build_pjsip.sh"
+# The emulator runs only `python -m` or `python -c`.
+test-command = "python -m unittest discover -s tests -t tests -p test_api.py -k ApiTest -v"

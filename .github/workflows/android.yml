@@ -1,0 +1,27 @@
+name: android
+
+# Phase 0 of docs/rfc/0002-mobile-wheels.md: one wheel, tested on the emulator.
+on:
+  push:
+    branches: [spike/android]
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pypa/cibuildwheel@v4.3.5
+        with:
+          only: cp314-android_x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-android
+          path: wheelhouse/*.whl
