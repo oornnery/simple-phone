@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.38
+
+- `inband` and `rfc4733` digits sent close together in one call all arrive: they wait for each other. The RTP events went out in place of the audio, so the tones that met them were lost, while `call.dtmf_sent` listed them. Digits that waited and are then refused come as `AsyncPhone.Warning`, since `dtmf()` has already returned.
+
 ## 0.1.37
 
 - Calls, messages, subscriptions, MWI and PUBLISH go to the `server`, `port` and `transport` of the account, as the REGISTER did. Without a `proxy`, they went to port 5060 of the `domain` over UDP, also from a TLS account. A dialed URI with another host or port still goes straight there, and so does a subscription to one, also when it ends and starts again.
