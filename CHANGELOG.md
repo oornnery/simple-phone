@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `Settings.publish` sends the offline presence again, with its note and activity, after each REGISTER that opens a new publication. Only the online one was sent.
+- `AsyncPhone.PublishFailed` comes from the right account when two of them have the same user and domain, and when an account closes while the server does not answer. Closing an account waits up to 1 s for the answer to its last PUBLISH.
+
 ## 0.1.36
 
 - Android wheels (`arm64_v8a` and `x86_64`, Python 3.13 to 3.15), as artifacts of the `android` workflow and not on PyPI yet: calls with the app open, sound through OpenSL ES.

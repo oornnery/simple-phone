@@ -42,7 +42,7 @@ The most used settings:
 | `srtp`, `ice`, `stun_servers`, `public_address` | Media security and NAT | off |
 | `prack`, `session_timer` | 100rel and RFC 4028: `off`, `optional`, ... | `off` |
 | `text`, `mwi` | Offer real-time text; subscribe to voicemail status | `False` |
-| `publish` | Send to the server, with PUBLISH (RFC 3903), what `set_presence()` says, once the account is registered. It goes to `domain`, or through `proxy`, as calls do. Without it, only who subscribes to this account directly sees it | `False` |
+| `publish` | Send to the server, with PUBLISH (RFC 3903), what `set_presence()` says, once the account is registered, and again after it registers anew. It goes to `domain`, or through `proxy`, as calls do. Without it, only who subscribes to this account directly sees it | `False` |
 | `follow_redirects`, `accept_transfers` | Follow a 3xx; accept a REFER | `False`, `True` |
 | `compact_headers` | Send header names in compact form (`i:`, `f:`, `v:`...). Applies to every account of the process | `False` |
 | `user_agent` | `User-Agent` header on every request (REGISTER, INVITE...). Applies to every account of the process | none: PJSUA2 sends no `User-Agent` |

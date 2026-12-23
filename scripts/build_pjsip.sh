@@ -58,7 +58,7 @@ check_outputs() {
         echo "Native OpenSSL differs from OPENSSL_VERSION=$OPENSSL_VERSION" >&2; return 1;
     }
     compgen -G "$PREFIX/lib/libpjsua2*.a" >/dev/null || return 1
-    grep -q "class RtpCapture" "$OUT/pjsua2.py" || {
+    grep -q "def unpublish" "$OUT/pjsua2.py" || {
         echo "Native wrapper predates packaging/pjsua2_extra.i" >&2; return 1;
     }
 }

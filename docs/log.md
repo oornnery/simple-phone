@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+- Bug: `PublishFailed` could come from the wrong account, and the offline presence was not sent again after a REGISTER (issue 34) → the account was guessed from the code in the log line, and PJSUA sends only the online presence in a new publication → `publishSession()` in `pjsua2_extra.i` tells which account has a session: the one that just lost it was refused, and a new one gets the offline presence. `core/publishing.py` holds it; `test_publish_failed_reaches_the_account_with_the_same_address`, `test_offline_goes_to_the_server_after_each_register`.
+- Bug: the late timeout of a closed account cleared the publication of the account that took its place in PJSUA → its callback finds the account by number, and numbers are reused → `endPublish()` lets go of the session before the account closes; `test_a_closed_account_gives_its_timeout_to_no_other`. covers it also with a REGISTER left without an answer, which makes PJSUA refuse the unregister (`PJSIP_EBUSY`), and `test_a_closed_account_leaves_no_presence_on_the_server` an account whose REGISTER was refused.
 - Did: Android wheels in CI, `arm64_v8a` and `x86_64` (issues 12 and 13, RFC 0002). Real calls on 127.0.0.1 pass on the emulator, on Python 3.13 to 3.15.
 - What the open build points of RFC 0002 turned out to be:
   - `./configure --host=<triple>` with the NDK's own compilers is enough; `configure-android` is not needed.

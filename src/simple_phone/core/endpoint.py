@@ -29,17 +29,16 @@ from .config import (
     SESSION_TIMER,
 )
 from .profiles import ENDPOINT_FIELDS
+from .publishing import Publishing
 from .recording import Recording
 from .sdp import codec_names
 from .sip import dialog_state, parse_trace
 
 DEFAULT_CAPTURE, DEFAULT_PLAYBACK = -1, -2
+UNPUBLISH_WAIT = 1  # s, for the server to answer the last PUBLISH of an account
 CLOSING_LINES = 20  # of PJSIP's log kept while it closes
 LOST_DIRECTION = {1: "capture", 2: "playback"}  # pjmedia_dir
 # create_dtmf_payload() in PJMEDIA's stream.c; Windows prints %p without 0x
-PUBLISH_FAILED = re.compile(
-    r"\(PUBLISH\) failed(?: \((\d+)/(.*)\)|, status=-?\d+, msg=(.*))"
-)
 SENT_DIGIT = re.compile(r"\bstrm(?:0x)?([0-9A-Fa-f]+).*Sending DTMF digit id (.)")
 
 
@@ -86,7 +85,7 @@ class LogWriter(pj.LogWriter):
                 kind = C.Sip if identity["ref"] else P.Sip
                 endpoint.emit(kind, message=msg, call_id=msg.call_id, **identity)
                 if msg.cseq_method == "PUBLISH":
-                    endpoint.published(identity["account_id"], msg)
+                    endpoint.publishing.message(msg)
                 blf = dialog_state(msg)
                 if blf is not None:
                     uri, state, body = blf
@@ -163,7 +162,7 @@ class Endpoint:
         self.local_recordings = {}  # token: Recording of the microphone
         self._local_tokens = count(1)
         self.created = False
-        self.publishing = {}  # account_id -> last code of its PUBLISH; 0: waiting
+        self.publishing = Publishing(self.accounts)
         self.closing = None  # PJSIP's last log lines, once it is closing
         self.dialogs: dict[tuple[str, str], str | None] = {}
         self.dialing: str | None = None
@@ -200,41 +199,11 @@ class Endpoint:
             if stream in call.native_streams.values():
                 call.digit_sent(found[2], "rfc4733", RFC4733_MS)
 
-    def published(self, account_id, msg):
-        """Follow the PUBLISH of each account, sent (TX) and answered (RX)."""
-        account = self.accounts.get(account_id)
-        if account is None or msg.is_request != (msg.direction == "TX"):
-            return
-        self.publishing.pop(account_id, None)  # the newest goes last
-        if msg.is_request:
-            self.publishing[account_id] = 0
-        elif msg.code // 100 == 2:
-            account.publish_failed = False
-        else:
-            self.publishing[account_id] = msg.code
-
     def publish_log(self, text):
-        """PJSUA gives no callback for a refused PUBLISH, only this log line,
-        which does not say the account: it is the one with that answer, or the
-        one that has waited longest."""
-        found = PUBLISH_FAILED.search(text)
-        if found is None:
-            return
-        code = int(found[1] or 0)
-        waiting = [key for key, last in self.publishing.items() if last == code]
-        waiting = waiting or [key for key, last in self.publishing.items() if not last]
-        account = self.accounts.get(waiting[0]) if waiting else None
-        if account is None:
-            return
-        del self.publishing[account.account_id]
-        if not account.publish_failed:
-            account.publish_failed = True
-            self.emit(
-                P.PublishFailed,
-                code=code,
-                reason=found[2] or found[3],
-                account_id=account.account_id,
-            )
+        failure = self.publishing.failure(text)
+        if failure is not None:
+            account_id, code, reason = failure
+            self.emit(P.PublishFailed, code=code, reason=reason, account_id=account_id)
 
     def sip_identity(self, msg):
         """Resolve the local leg, including two local accounts sharing a Call-ID."""
@@ -395,6 +364,7 @@ class Endpoint:
         deadline = time.monotonic() + seconds
         while True:
             self.lib.libHandleEvents(step_ms)
+            self.publishing.poll()
             if time.monotonic() >= deadline:
                 return
 
@@ -749,19 +719,30 @@ class Endpoint:
         call = calls = None  # no local keeps a native call past gc.collect()
         try:
             account.drop_buddies()
-            if account.registered:
-                account.setRegistration(False)
-                self.poll(0.1)
+            self._withdraw(account)
             account.shutdown()
         except pj.Error as error:
             self.warn(error.info())
         del self.accounts[account_id]
-        self.publishing.pop(account_id, None)
         port, transport_id = account.config.local_port, account.transport_id
         account = None
         gc.collect()
         self.lib.transportClose(transport_id)
         self.closed_ports.add(port)
+
+    def _withdraw(self, account):
+        """Take the registration and the presence of an account off the server."""
+        if account.registered:
+            try:
+                account.setRegistration(False)
+                self.poll(0.1)
+            except pj.Error as error:  # a REGISTER still without an answer
+                self.warn(error.info())
+        pj.unpublish(account.getId())  # if unregistering did not
+        deadline = time.monotonic() + UNPUBLISH_WAIT
+        while pj.publishSession(account.getId()) and time.monotonic() < deadline:
+            self.poll()  # it may have to answer a 401
+        pj.endPublish(account.getId())
 
     def account_for(self, account_id=None):
         account = self.account if account_id is None else self.accounts.get(account_id)

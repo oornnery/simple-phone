@@ -105,7 +105,8 @@ class SlowPeer:
         self.sock.sendto("\r\n".join(status).encode(), address)
 
     def serve(self, refuse=lambda text: False):
-        """Take every request, as a registrar does, but the ones to refuse."""
+        """Take every request, as a registrar does, but the ones to refuse
+        (True) or to leave without an answer (None)."""
 
         def run():
             published = 0
@@ -125,12 +126,26 @@ class SlowPeer:
                 if text.startswith("PUBLISH"):
                     published += 1
                     headers.append(f"SIP-ETag: tag{published}")
-                if refuse(text):
+                verdict = refuse(text)
+                if verdict:
                     self.answer(request, 489)
-                else:
+                elif verdict is not None:
                     self.answer(request, 200, *headers)
 
         threading.Thread(target=run, daemon=True).start()
+
+
+def publisher(server, user, account_id, rtp_port, **settings):
+    """Settings of an account that keeps its presence on a SlowPeer."""
+    port = server.sock.getsockname()[1]
+    return replace(
+        local(user, account_id, rtp_port),
+        port=port,
+        proxy=f"sip:127.0.0.1:{port};lr",
+        register=True,
+        publish=True,
+        **settings,
+    )
 
 
 @dataclass(kw_only=True)
@@ -713,6 +728,56 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual([r for _, r in results][::2], ["ok", "ok"])
         self.assertIsInstance(results[1][1], WaitTimeout)
+
+
+class PublishTimeoutTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_closed_account_gives_its_timeout_to_no_other(self):
+        for unanswered in (("PUBLISH",), ("PUBLISH", "REGISTER")):
+            with self.subTest(unanswered=unanswered):
+                await self.close_without_answer(unanswered)
+
+    async def close_without_answer(self, unanswered):
+        server = SlowPeer()
+        self.addCleanup(server.sock.close)
+        silent, got = {("1004", "PUBLISH")}, []
+
+        def refuse(text):
+            user = re.search(r"From: .*?sip:(\d+)@", text)
+            request = (user and user[1], text.split()[0])
+            got.append(request)
+            return None if request in silent else False
+
+        server.serve(refuse)
+        timers = {"sip_t1_ms": 100, "sip_t2_ms": 200, "sip_timeout_ms": 2500}
+        main = replace(local("1001", "a", 46000), **timers)
+        async with AsyncPhone(main) as phone:
+
+            async def opened(*args):
+                account = await phone.account(publisher(server, *args, **timers))
+                return account, collect(account, AsyncPhone.PublishFailed)
+
+            closed, _ = await opened("1003", "c", 46200)
+            waiting, failed = await opened("1004", "d", 46400)
+            await closed.set_presence(True)
+            await until(lambda: ("1003", "PUBLISH") in got)
+            await asyncio.sleep(0.2)
+            silent.update(("1003", method) for method in unanswered)
+            closing = time.monotonic()
+            if "REGISTER" in unanswered:
+                await closed.set_presence(True, "back")
+                await closed.register()
+            await closed.close()  # its last PUBLISH gets no answer
+            await asyncio.sleep(closing + 1.2 - time.monotonic())
+            await waiting.set_presence(True)
+            # In the place the closed one had, and waiting when that one times out
+            silent.add(("1005", "PUBLISH"))
+            reopened, lost = await opened("1005", "e", 46600)
+            await reopened.set_presence(True)
+            await until(lambda: ("1005", "PUBLISH") in got)
+            await asyncio.sleep(closing + 3 - time.monotonic())
+            silent.clear()  # the retransmissions are answered, in time
+            await asyncio.sleep(1)
+            self.assertEqual((failed, lost), ([], []))
 
 
 class LimitsTest(unittest.IsolatedAsyncioTestCase):
@@ -1584,6 +1649,108 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         refuse = True
         await account.set_presence(False)
         await until(lambda: len(failed) == 2)
+
+    async def test_offline_goes_to_the_server_after_each_register(self):
+        server = SlowPeer()
+        self.addCleanup(server.sock.close)
+        got = []
+
+        def keep(text):
+            if text.startswith("PUBLISH"):
+                got.append(text)
+            return False
+
+        server.serve(keep)
+        account = await self.phone.account(publisher(server, "1003", "c", 46400))
+        await account.set_presence(False, "in a meeting")
+        for _ in range(2):
+            await until(lambda: got and "<basic>closed</basic>" in got[-1])
+            self.assertIn("in a meeting", got[-1])
+            await account.unregister()
+            await until(lambda: "Expires: 0" in got[-1])
+            await account.register()
+        await until(lambda: "<basic>closed</basic>" in got[-1])
+
+    async def test_publish_failed_reaches_the_account_with_the_same_address(self):
+        server, refused, got = SlowPeer(), set(), []
+        self.addCleanup(server.sock.close)
+
+        def refuse(text):
+            if not text.startswith("PUBLISH"):
+                return False
+            note = re.search(r"note>(\w+)<", text)  # none in the last one
+            got.append(note and note[1])
+            return got[-1] in refused
+
+        server.serve(refuse)
+        accounts, failed = {}, {}
+        for account_id, rtp_port in (("c", 46400), ("d", 46600)):
+            account = await self.phone.account(
+                publisher(server, "1003", account_id, rtp_port)
+            )
+            accounts[account_id] = account
+            failed[account_id] = collect(account, AsyncPhone.PublishFailed)
+            await account.set_presence(True, account_id)
+            await until(lambda: account_id in got)  # noqa: B023
+        await asyncio.sleep(0.2)
+        for count in (1, 2):
+            refused.add("d")
+            for account_id, account in accounts.items():
+                await account.set_presence(True, account_id)
+            await until(lambda: len(failed["d"]) == count)  # noqa: B023
+            await accounts["d"].register()  # refused again: said once
+            await asyncio.sleep(0.3)
+            self.assertEqual((len(failed["c"]), len(failed["d"])), (0, count))
+            refused.clear()
+            await accounts["d"].register()  # it works again
+            await asyncio.sleep(0.3)
+        self.assertEqual((failed["d"][0].code, failed["d"][0].account_id), (489, "d"))
+
+    async def test_publish_failed_comes_again_beside_accounts_with_no_presence(self):
+        server, refusing, got = SlowPeer(), [False], []
+        self.addCleanup(server.sock.close)
+
+        def refuse(text):
+            if text.startswith("PUBLISH"):
+                got.append(text)
+            return text.startswith("PUBLISH") and refusing[0]
+
+        server.serve(refuse)
+        for account_id, rtp_port in (("c", 46400), ("d", 46600)):
+            await self.phone.account(publisher(server, "1003", account_id, rtp_port))
+        account = await self.phone.account(publisher(server, "1004", "e", 46800))
+        failed = collect(account, AsyncPhone.PublishFailed)
+        for count in (1, 2):
+            sent = len(got)
+            await account.register()
+            await account.set_presence(True)
+            await until(lambda: len(got) > sent)  # noqa: B023
+            await asyncio.sleep(0.2)
+            refusing[0] = True
+            await account.set_presence(True, "back")
+            await until(lambda: len(failed) == count)  # noqa: B023
+            refusing[0] = False
+
+    async def test_a_closed_account_leaves_no_presence_on_the_server(self):
+        server, refusing, got = SlowPeer(), [False], []
+        self.addCleanup(server.sock.close)
+
+        def refuse(text):
+            if text.startswith("PUBLISH"):
+                got.append(text)
+            return text.startswith("REGISTER") and refusing[0]
+
+        server.serve(refuse)
+        account = await self.phone.account(publisher(server, "1003", "c", 46400))
+        await account.set_presence(True)
+        await until(lambda: got)
+        await asyncio.sleep(0.2)
+        refusing[0] = True
+        with contextlib.suppress(RegistrationFailed):  # it may return before
+            await account.register()
+        await until(lambda: not account.registered)
+        await account.close()
+        self.assertEqual(sum("Expires: 0" in text for text in got), 1)
 
     async def test_each_call_offers_its_own_codec(self):
         @self.other.on(AsyncPhone.Incoming)

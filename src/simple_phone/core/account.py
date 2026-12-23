@@ -48,6 +48,7 @@ class Account(pj.Account):
         self.presence = ()  # the last set_presence()
         self.unpublished = False  # PJSUA stopped the PUBLISH: see register()
         self.publish_failed = False  # PublishFailed was sent
+        self.publish_session = 0  # the native one that has our presence
         self.buddies: dict[str, Buddy] = {}  # uri -> Buddy
 
     def buddy(self, uri):
@@ -79,8 +80,8 @@ class Account(pj.Account):
             pj.PJSUA_BUDDY_STATUS_ONLINE if online else pj.PJSUA_BUDDY_STATUS_OFFLINE
         )
         status.note = note
+        self.presence = (online, note, activity)  # Publishing reads it as it goes
         self.setOnlineStatus(status)
-        self.presence = (online, note, activity)
 
     def register(self, active):
         """Unregistering ends the PUBLISH too, and PJSUA then forgets both the

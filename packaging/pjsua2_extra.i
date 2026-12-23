@@ -129,6 +129,33 @@ void routeIncomingByTransport()
 %}
 
 %inline %{
+// The PUBLISH session of an account, 0 when it has none: PJSUA drops it when
+// the server refuses, and says which account in no callback nor log line.
+long long publishSession(int acc_id)
+{
+    return pjsua_acc_is_valid(acc_id)
+        ? (long long)(intptr_t)pjsua_var.acc[acc_id].publish_sess : 0;
+}
+
+// Take the presence off the server. The session ends with the answer.
+void unpublish(int acc_id)
+{
+    if (publishSession(acc_id) && pjsua_var.acc[acc_id].cfg.publish_enabled)
+        pjsua_pres_unpublish(&pjsua_var.acc[acc_id], 0);
+}
+
+// Before an account goes: a late answer would clear the session of the next
+// account to take its place in pjsua_var. The request already sent goes on.
+void endPublish(int acc_id)
+{
+    if (publishSession(acc_id)) {
+        pjsip_publishc_destroy(pjsua_var.acc[acc_id].publish_sess);
+        pjsua_var.acc[acc_id].publish_sess = NULL;
+    }
+}
+%}
+
+%inline %{
 // What this build of PJSIP was compiled with: phone.capabilities() reports
 // it, so an application can tell before it tries (TLS, SRTP, video).
 bool buildHasTls() { return PJSIP_HAS_TLS_TRANSPORT != 0; }
