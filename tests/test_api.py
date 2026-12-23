@@ -741,21 +741,22 @@ class LimitsTest(unittest.IsolatedAsyncioTestCase):
                     local("1002", "b", 46200),
                     limits=Limits(max_calls=3, calls_per_second=2),
                 )
-                sent = []
+                sent, acquire = [], phone._hub.acquire
 
-                async def dial():
-                    call = await slow.dial(phone.uri)  # noqa: B023
+                async def timed(call, timeout):  # not dial(): the engine may be late
+                    await acquire(call, timeout)  # noqa: B023
                     sent.append(time.monotonic())  # noqa: B023
-                    return call
 
                 busy = [await phone.dial(phone.uri) for _ in range(3)]
                 for call in busy:
                     await call.answered()
-                waiting = [asyncio.create_task(dial()) for _ in range(3)]
+                phone._hub.acquire = timed
+                waiting = [asyncio.create_task(slow.dial(phone.uri)) for _ in range(3)]
                 await asyncio.sleep(1.2)  # their turns pass, with no slot
                 for call in busy:
                     await call.hangup()
                 await asyncio.gather(*waiting)
+                self.assertEqual(len(sent), 3)
                 for before, after in itertools.pairwise(sorted(sent)):
                     self.assertGreater(after - before, 0.4)
 

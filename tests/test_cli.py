@@ -423,6 +423,15 @@ def recorded(path):
         assert audio.getframerate() == 16000 and audio.getnchannels() == 1
         return audio.readframes(audio.getnframes())
 
+async def sound_arrives(phone):  # in the newest recording
+    # The null card has no clock: its two threads never sleep, and can keep the
+    # bridge waiting on a small machine.
+    recordings = phone._endpoint.local_recordings
+    for _ in range(50):
+        if await phone._run(lambda: list(recordings.values())[-1].file.tell()):
+            break
+        await asyncio.sleep(0.1)
+
 async def main():
     async with AsyncPhone(**SETTINGS) as phone:
         endpoint = phone._endpoint
@@ -435,11 +444,7 @@ async def main():
                 await asyncio.sleep(0.02)
             assert 0 < max(levels) <= 100, levels
             async with phone.recording(FOLDER / "b.wav"):  # two at once
-                newest = lambda: list(endpoint.local_recordings.values())[-1]
-                for _ in range(50):  # until sound arrives: a busy machine is late
-                    if await phone._run(lambda: newest().file.tell()):
-                        break
-                    await asyncio.sleep(0.1)
+                await sound_arrives(phone)
             assert recorded(FOLDER / "b.wav")  # complete, and the other goes on
         pcm = recorded(FOLDER / "a.wav")
         assert rms(pcm) > 0  # the null card runs through the noise, then silence
@@ -448,7 +453,7 @@ async def main():
         account = await phone.account(user="1002")  # closed inside its blocks
         async with account.recording(FOLDER / "d.wav"):
             async with account.playing(FOLDER / "a.wav", loop=True):
-                await asyncio.sleep(0.2)
+                await sound_arrives(phone)
                 await account.close()
         assert recorded(FOLDER / "d.wav")
         left = lambda: (endpoint.local_recordings, endpoint.local_players)
