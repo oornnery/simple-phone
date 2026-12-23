@@ -1711,6 +1711,61 @@ def sum_16(data):
     return total
 
 
+class RoundTripTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_stream_before_the_answer_leaves_nothing(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            other = await phone.account(local("1002", "b", 46200))
+            call = await phone.dial(other.uri)
+            with self.assertRaises(PhoneError):
+                await call.stream()
+            left = await call._do(lambda core: len(core.streams_out))
+            self.assertEqual(left, 0)
+
+    async def test_the_round_trip_of_the_audio(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            echo = await phone.account(replace(local("1002", "b", 46200), media="echo"))
+            mute = await phone.account(local("1003", "c", 46400))
+            for account in (echo, mute):
+                account.on(AsyncPhone.Incoming)(lambda e: e.call.answer())
+            async with phone.call(echo.uri) as call:
+                delays = [await call.round_trip() for _ in range(3)]
+                for delay in delays:  # two jitter buffers, at least a frame each
+                    self.assertTrue(40 <= delay < 1000, delays)
+                self.assertFalse(call._audio_queues)
+
+                stream = await call.stream()  # other audio, during the measure
+
+                async def talk():
+                    for _ in range(100):
+                        stream.write(tone(300, 0.02, volume=2000))
+                        await asyncio.sleep(0.02)
+
+                stream.write(tone(300, 0.3, volume=2000))  # stays 0.3 s ahead
+                talking = asyncio.create_task(talk())
+                delays += [await call.round_trip()]
+                delays += await asyncio.gather(call.round_trip(), call.round_trip())
+                self.assertLess(max(delays) - min(delays), 60, delays)
+                await talking
+                for wait in (0, 0.001, 0.05):  # cancelled: nothing stays behind
+                    task = asyncio.create_task(call.round_trip())
+                    await asyncio.sleep(wait)
+                    task.cancel()
+                    await asyncio.wait({task})
+                self.assertFalse(call._audio_queues)
+                left = await call._do(lambda c: (len(c.taps), len(c.streams_out)))
+                self.assertEqual(left, (0, 1))  # the stream of the talk
+            with self.assertRaises(CallEnded):
+                await call.round_trip()
+            async with phone.call(mute.uri) as call:
+                with self.assertRaisesRegex(WaitTimeout, "echo of the tone"):
+                    await call.round_trip(timeout=0.5)
+                task = asyncio.create_task(call.round_trip(timeout=5))
+                await asyncio.sleep(0.3)
+                await call.hangup()
+                with self.assertRaises(CallEnded):
+                    await task
+
+
 class SyncPhoneTest(unittest.TestCase):
     def test_same_api_without_await(self):
         with Phone(local("1001", "a", 46000), limits=Limits(max_calls=4)) as phone:

@@ -166,6 +166,7 @@ digits = await call.gather(length=4, timeout=10)  # DTMF received
 async for frame in call.audio():
     ...  # received PCM, 20 ms frames
 levels = await call.levels()  # {"rx": 0-100, "tx": 0-100}
+ms = await call.round_trip()  # audio delay there and back, if the far end echoes
 async for stats in call.stats():
     ...  # codec, loss, jitter, RTT, MOS each second
 ```

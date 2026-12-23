@@ -290,9 +290,12 @@ stream.write(pcm)
 
 async for stats in call.stats():  # estatísticas RTP, uma vez por segundo
     ...
+ms = await call.round_trip()  # atraso do áudio, ida e volta, contra um eco
 ```
 
 Uma espera para o áudio da chamada, e tudo o que estava ligado a ele volta junto: o que a chamada envia, o alto-falante, a gravação, os streams e `call.audio()`. Um som de `call.playing()` espera durante a espera, como se estivesse pausado, e continua do mesmo ponto; o `position()` dele fica parado enquanto isso.
+
+`call.round_trip(timeout=3.0)` diz quantos milissegundos o áudio leva para ir e voltar quando o outro lado o devolve: um ramal de eco do PABX, ou uma conta com `media="echo"`. Ele envia um tom de 0,2 s por cima do que a chamada está enviando e procura esse tom no que chega; um áudio mais alto por cima esconde o tom. O tempo inclui a rede, os jitter buffers das duas pontas e o que o PABX faz com o áudio, o que o `rtt_ms` das estatísticas (só a rede, pelo RTCP) não mostra. Sem eco a tempo, levanta `WaitTimeout`. Espere a saudação do ramal acabar antes de medir.
 
 ### Dispositivos de som
 

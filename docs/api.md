@@ -290,9 +290,12 @@ stream.write(pcm)
 
 async for stats in call.stats():  # RTP statistics, once a second
     ...
+ms = await call.round_trip()  # delay of the audio, there and back, against an echo
 ```
 
 A hold stops the call's audio, and everything that was connected to it comes back with it: what the call sends, the speaker, the recording, the streams and `call.audio()`. A sound of `call.playing()` waits during the hold, as if paused, and goes on from the same place; its `position()` stands still meanwhile.
+
+`call.round_trip(timeout=3.0)` tells how many milliseconds the audio takes to go and come back when the other end echoes it: an echo extension of the PBX, or an account with `media="echo"`. It sends a tone of 0.2 s over what the call is sending and looks for it in what arrives; louder audio over the tone hides it. The time includes the network, the jitter buffers of both ends and what the PBX does with the audio, which the `rtt_ms` of the statistics (network only, from RTCP) does not show. Without an echo in time it raises `WaitTimeout`. Wait for the greeting of the extension to finish before measuring.
 
 ### Sound devices
 

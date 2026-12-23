@@ -565,10 +565,17 @@ class Call(pj.Call):
 
     def open_stream(self, rate=8000):
         """A StreamPort connected to this call; returns its StreamBuffer."""
+        audio = self.audio()  # raises when there is none: nothing left behind
         stream = StreamPort(rate)
         self.streams_out.append(stream)
-        self.connect(stream, self.audio())
+        self.connect(stream, audio)
         return stream.buffer  # the port itself stays on this thread
+
+    def close_stream(self, buffer):
+        for stream in [s for s in self.streams_out if s.buffer is buffer]:
+            self.unlink([link for link in self.links if link[0] is stream])
+            self.streams_out.remove(stream)
+            destroy_native(stream)
 
     def play_digits(self, digits, on_ms=INBAND_MS, off_ms=INBAND_GAP_MS):
         """In-band DTMF: the tones themselves, inside the audio."""

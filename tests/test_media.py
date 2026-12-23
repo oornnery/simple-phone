@@ -1,3 +1,4 @@
+import array
 import asyncio
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from unittest import mock
 from simple_phone import AsyncPhone, Settings
 from simple_phone.media import (
     AudioFrame,
+    EchoFinder,
     PiperTTS,
     Segmenter,
     WhisperSTT,
@@ -15,9 +17,46 @@ from simple_phone.media import (
     rms,
     save_wav,
     silence,
+    tone,
 )
 
 RATE, FRAME = 8000, 320  # FRAME: bytes in 20 ms
+
+
+class EchoFinderTest(unittest.TestCase):
+    def find(self, received, queued=0.0):
+        """The delay EchoFinder tells, with `queued` seconds of other audio
+        going out before the marker."""
+        finder = EchoFinder()
+        left = round(queued * RATE) + len(finder.marker) // 2
+        for i in range(0, len(received), FRAME):
+            left = max(0, left - FRAME // 2)
+            delay = finder.feed(received[i : i + FRAME], left)
+            if delay is not None:
+                return delay
+        return None
+
+    def test_tells_the_delay_of_the_marker(self):
+        marker = EchoFinder().marker
+        for ms in (20, 63, 250, 1234):
+            audio = silence(ms / 1000) + marker + silence(0.3)
+            self.assertAlmostEqual(self.find(audio), ms, delta=3)
+            quiet = array.array("h", marker)
+            noisy = array.array("h", noise(len(audio) / 2 / RATE, level=300))
+            for i, sample in enumerate(quiet):  # a tenth as loud, over noise
+                noisy[ms * RATE // 1000 + i] += sample // 5
+            self.assertAlmostEqual(self.find(noisy.tobytes()), ms, delta=8)
+        audio = silence(0.4) + marker + silence(0.3)
+        self.assertAlmostEqual(self.find(audio, queued=0.33), 70, delta=3)
+
+    def test_other_audio_is_not_the_marker(self):
+        marker = EchoFinder().marker
+        beeps = tone(425, 1) + tone(1777, 0.4) + marker[:800]
+        for hz in EchoFinder.TONES[1:]:  # the echo of another measure
+            beeps += EchoFinder(hz).marker
+        self.assertIsNone(self.find(noise(2) + beeps + silence(1)))
+        early = marker + silence(1)  # from before ours went out
+        self.assertIsNone(self.find(early, queued=0.5))
 
 
 class SegmenterTest(unittest.TestCase):

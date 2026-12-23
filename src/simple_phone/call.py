@@ -8,6 +8,7 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import replace
 from functools import partial
+from itertools import cycle
 from typing import TypeVar
 
 from .core.amd import by_words
@@ -15,7 +16,16 @@ from .core.call import Call as Native
 from .core.rtp import RtpPacket
 from .core.sip import SipMessage
 from .events import CallEvents, Event
-from .media import AudioFrame, Playback, Stream, playing, rms, utterances
+from .media import (
+    AudioFrame,
+    EchoFinder,
+    Playback,
+    Stream,
+    playing,
+    rms,
+    silence,
+    utterances,
+)
 from .models import (
     Amd,
     CallEnded,
@@ -52,6 +62,8 @@ class Call(CallEvents):
         self._cursors = {}
         self._audio_queues = set()
         self._sounds = set()  # the Playbacks of playing(), told of a hold
+        self._tones = cycle(EchoFinder.TONES)  # of round_trip()
+        self._measuring = asyncio.Lock()
         self._streams = {}  # rate -> Stream used by say()
         self._changed = asyncio.Event()
 
@@ -550,6 +562,47 @@ class Call(CallEvents):
     async def audio(self) -> AsyncIterator[AudioFrame]:
         """Received audio while the call lasts: 20 ms AudioFrames (16-bit
         little-endian mono PCM at AUDIO_RATE). Ends when the call ends."""
+        async with contextlib.aclosing(self._received()) as frames:
+            async for pcm, _ in frames:
+                yield AudioFrame(pcm, self.AUDIO_RATE)
+
+    async def round_trip(self, timeout=3.0) -> float:
+        """Milliseconds the audio takes to come back from a far end that
+        echoes it (an echo extension, media="echo"): network, jitter buffers
+        and whatever is in the way. Sends a tone of 0.2 s and looks for it in
+        what is received; WaitTimeout if it does not come back in time."""
+        async with self._measuring:  # two tones at once would hide each other
+            return await self._round_trip(EchoFinder(next(self._tones)), timeout)
+
+    async def _round_trip(self, finder, timeout):
+        # a stream of its own: what else the call sends does not delay the tone
+        stream = await self._do(
+            Native.open_stream, self.AUDIO_RATE, undo=Native.close_stream
+        )
+
+        def left():  # samples to send, read in the tick that took them
+            return round(stream.pending() * stream.rate)
+
+        async def find():
+            async with contextlib.aclosing(self._received(left)) as frames:
+                # a gap, or its start could be lost in the sound before it
+                stream.write(silence(0.1, rate=stream.rate) + finder.marker)
+                async for frame in frames:
+                    if (delay := finder.feed(*frame)) is not None:
+                        return delay
+            raise CallEnded("The call ended before the tone came back")
+
+        try:
+            return await asyncio.wait_for(find(), timeout)
+        except TimeoutError:
+            raise WaitTimeout("echo of the tone", timeout, self.state) from None
+        finally:
+            with contextlib.suppress(PhoneError):  # the call has ended
+                await self._do(Native.close_stream, stream, live=False)
+
+    async def _received(self, probe=lambda: None):
+        """(pcm, probe()) for each received frame, the probe called on the
+        media thread."""
         if self.state == "DISCONNECTED":
             return
         loop = asyncio.get_running_loop()
@@ -557,18 +610,19 @@ class Call(CallEvents):
 
         def consumer(pcm):  # PJMEDIA thread
             try:
-                loop.call_soon_threadsafe(queue.put_nowait, pcm)
+                loop.call_soon_threadsafe(queue.put_nowait, (pcm, probe()))
             except RuntimeError:
                 pass  # the loop is closed
 
         self._audio_queues.add(queue)
-        token = await self._do(Native.add_tap, consumer, undo=Native.remove_tap)
+        token = None
         try:
-            while (pcm := await queue.get()) is not None:
-                yield AudioFrame(pcm, self.AUDIO_RATE)
+            token = await self._do(Native.add_tap, consumer, undo=Native.remove_tap)
+            while (frame := await queue.get()) is not None:
+                yield frame
         finally:
             self._audio_queues.discard(queue)
-            if self.state != "DISCONNECTED":
+            if token is not None and self.state != "DISCONNECTED":
                 try:
                     await self._do(Native.remove_tap, token, live=False)
                 except PhoneError:

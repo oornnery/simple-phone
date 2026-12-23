@@ -253,6 +253,64 @@ def _pcm(values):
     return samples.tobytes()
 
 
+class EchoFinder:
+    """Finds `marker` in the received audio and tells how long it took to come
+    back. Both ends are counted in samples of the conference bridge, which
+    takes a frame to send and hands over a received one at each tick."""
+
+    # Not DTMF, SIT, fax or call-progress tones. Whole cycles in a WINDOW, so
+    # that one is not heard as another: each measure takes the next, and the
+    # late echo of a measure given up is not the one of the measure after it.
+    TONES = (1600, 1700, 1900, 2000)
+    RATE = 8000
+    WINDOW = 80  # 10 ms, a whole number of cycles
+    HOP = 10
+    HELD = 64  # windows in a row (80 ms) that make it the marker, not a click
+    MIN_LEVEL = 50  # amplitude, of 32767
+
+    def __init__(self, hz=TONES[0]):
+        self.hz = hz
+        self.marker = tone(hz, 0.2, rate=self.RATE)
+        self.samples = array.array("h")
+        self.sent = None  # index of the sample where the marker went out
+        self.at = 0  # start of the next window
+        self.levels = []  # amplitudes of the windows in a row with the tone
+
+    def feed(self, pcm, left):
+        """A received frame, and the samples still to send after its tick.
+        Returns the delay in ms when the marker has come back."""
+        length = len(self.marker) // 2
+        if self.sent is None and left < length:
+            taken = length - left  # of the marker, in this tick
+            self.sent = len(self.samples) + len(pcm) // 2 - taken
+        self.samples.frombytes(pcm)
+        while self.at + self.WINDOW <= len(self.samples):
+            window = self.samples[self.at : self.at + self.WINDOW]
+            level = self._tone(window)
+            self.levels = [*self.levels, level] if level else []
+            self.at += self.HOP
+            if len(self.levels) == self.HELD:
+                begin = self._begin()
+                if self.sent is not None and begin >= self.sent:
+                    return 1000 * (begin - self.sent) / self.RATE
+        return None
+
+    def _begin(self):
+        # The window whose centre is on the first sample hears half of the tone.
+        half = max(self.levels) / 2
+        first = next(i for i, level in enumerate(self.levels) if level >= half)
+        return self.at - (self.HELD - first) * self.HOP + self.WINDOW // 2
+
+    def _tone(self, window):
+        """Amplitude of the tone, or 0 if it is not most of what is heard."""
+        turn = 2 * math.pi * self.hz / self.RATE
+        real = sum(x * math.cos(turn * i) for i, x in enumerate(window))
+        imag = sum(x * math.sin(turn * i) for i, x in enumerate(window))
+        level = 2 * math.hypot(real, imag) / len(window)
+        energy = sum(x * x for x in window) / len(window)
+        return level if level > self.MIN_LEVEL and level**2 / 2 > energy / 2 else 0
+
+
 class Segmenter:
     """Cuts a stream of PCM frames into utterances: speech that ends after
     `end_silence_ms` of quiet. Pure Python, so it can be tested offline."""
