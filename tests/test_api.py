@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import wave
@@ -1291,6 +1292,87 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         body = payload.split(b"\r\n\r\n", 1)[1]
         length = re.search(rb"Content-Length:\s*(\d+)", payload)[1]
         self.assertEqual(int(length), len(body))  # it follows what was removed
+
+    async def test_presence_goes_to_the_server_with_publish(self):
+        server = SlowPeer()
+        self.addCleanup(server.sock.close)
+        got, refuse = [], False
+
+        def serve():
+            while True:
+                try:
+                    data, address = server.sock.recvfrom(65535)
+                except OSError:  # closed, or nothing for a while
+                    if server.sock.fileno() < 0:
+                        return
+                    continue
+                text = data.decode()
+                lines = text.split("\r\n")
+                kind = lines[0].split()[0]
+                expires = re.search(r"(?mi)^Expires: *(\d+)", text)
+                headers = [f"Expires: {expires[1]}"] if expires else []
+                if kind == "REGISTER":
+                    contact = re.search(r"(?m)^Contact: *(.*?)\r?$", text)[1]
+                    seconds = expires[1] if expires else "300"
+                    headers = [f"Contact: {contact};expires={seconds}"]
+                if kind == "PUBLISH":
+                    got.append(text)
+                    if refuse:
+                        server.answer((lines, address), 489)
+                        continue
+                    headers.append(f"SIP-ETag: tag{len(got)}")
+                server.answer((lines, address), 200, *headers)
+
+        worker = threading.Thread(target=serve, daemon=True)
+        worker.start()
+        port = server.sock.getsockname()[1]
+        account = await self.phone.account(
+            replace(
+                local("1003", "c", 46400),
+                server="127.0.0.1",
+                port=port,
+                proxy=f"sip:127.0.0.1:{port};lr",
+                register=True,
+                publish=True,
+            )
+        )
+        failed = collect(account, AsyncPhone.PublishFailed)
+        await account.set_presence(True, "here", activity="busy")
+        await until(lambda: got)
+        self.assertIn("Event: presence", got[0])
+        self.assertIn("<basic>open</basic>", got[0])
+        self.assertIn("busy", got[0])
+
+        # Out and in again: the server forgets it, then gets it back.
+        await account.unregister()
+        await until(lambda: "Expires: 0" in got[-1])
+        self.assertIn("SIP-If-Match: tag1", got[-1])
+        count = len(got)
+        await account.register()
+        await until(lambda: len(got) > count)
+        self.assertIn("<basic>open</basic>", got[-1])
+        self.assertIn("busy", got[-1])
+        self.assertEqual(failed, [])
+
+        refuse = True  # said once, and the account goes on
+        await account.set_presence(False)
+        await until(lambda: failed)
+        self.assertEqual((failed[0].code, failed[0].account_id), (489, "c"))
+        count = len(got)
+        await account.set_presence(True)
+        await account.register()
+        await until(lambda: len(got) > count)
+        await asyncio.sleep(0.3)
+        self.assertEqual(len(failed), 1)
+        self.assertTrue(account.registered)
+        refuse = False  # it works again: a new refusal is told again
+        count = len(got)
+        await account.register()
+        await until(lambda: len(got) > count)
+        await asyncio.sleep(0.3)
+        refuse = True
+        await account.set_presence(False)
+        await until(lambda: len(failed) == 2)
 
     async def test_each_call_offers_its_own_codec(self):
         @self.other.on(AsyncPhone.Incoming)

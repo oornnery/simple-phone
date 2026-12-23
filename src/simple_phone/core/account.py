@@ -45,6 +45,9 @@ class Account(pj.Account):
         self.transport_id = None  # its own SIP transport (Endpoint.open_account)
         self.password = password
         self.registered = False
+        self.presence = ()  # the last set_presence()
+        self.unpublished = False  # PJSUA stopped the PUBLISH: see register()
+        self.publish_failed = False  # PublishFailed was sent
         self.buddies: dict[str, Buddy] = {}  # uri -> Buddy
 
     def buddy(self, uri):
@@ -77,6 +80,23 @@ class Account(pj.Account):
         )
         status.note = note
         self.setOnlineStatus(status)
+        self.presence = (online, note, activity)
+
+    def register(self, active):
+        """Unregistering ends the PUBLISH too, and PJSUA then forgets both the
+        setting and the presence: put them back before a new REGISTER."""
+        if not active:
+            self.unpublished = self.config.publish
+        elif self.unpublished:
+            native = self.endpoint.account_config(
+                self.config, self.password, self.transport_id
+            )
+            native.regConfig.disableRegOnModify = True
+            self.modify(native)
+            self.unpublished = False
+            if self.presence:
+                self.set_presence(*self.presence)
+        self.setRegistration(active)
 
     def send_typing(self, uri, typing=True):
         params = pj.SendTypingIndicationParam()

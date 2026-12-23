@@ -188,6 +188,7 @@ await phone.message("1002", "hello")
 await phone.request("NOTIFY", "1002", body, headers={"Event": "..."})
 await phone.subscribe("1002")  # Presence events; dialog=True for BLF
 await phone.set_presence(True, activity="busy")  # or "away"; Presence.activity there
+# Settings(publish=True) also sends it to the server (PUBLISH); PublishFailed if refused
 ```
 
 ## Things that surprise people

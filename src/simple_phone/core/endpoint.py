@@ -36,6 +36,9 @@ DEFAULT_CAPTURE, DEFAULT_PLAYBACK = -1, -2
 CLOSING_LINES = 20  # of PJSIP's log kept while it closes
 LOST_DIRECTION = {1: "capture", 2: "playback"}  # pjmedia_dir
 # create_dtmf_payload() in PJMEDIA's stream.c; Windows prints %p without 0x
+PUBLISH_FAILED = re.compile(
+    r"\(PUBLISH\) failed(?: \((\d+)/(.*)\)|, status=-?\d+, msg=(.*))"
+)
 SENT_DIGIT = re.compile(r"\bstrm(?:0x)?([0-9A-Fa-f]+).*Sending DTMF digit id (.)")
 
 
@@ -81,6 +84,8 @@ class LogWriter(pj.LogWriter):
                 identity = endpoint.sip_identity(msg)
                 kind = C.Sip if identity["ref"] else P.Sip
                 endpoint.emit(kind, message=msg, call_id=msg.call_id, **identity)
+                if msg.cseq_method == "PUBLISH":
+                    endpoint.published(identity["account_id"], msg)
                 blf = dialog_state(msg)
                 if blf is not None:
                     uri, state, body = blf
@@ -90,6 +95,7 @@ class LogWriter(pj.LogWriter):
                     )
             else:
                 endpoint.stream_log(entry.msg)
+                endpoint.publish_log(entry.msg)
             if endpoint.closing is not None:
                 endpoint.closing.append(entry.msg.rstrip("\n"))
             if entry.level <= endpoint.config.log_level:
@@ -154,6 +160,7 @@ class Endpoint:
         self.local_players = {}  # token: AudioMediaPlayer on the speaker
         self._local_tokens = count(1)
         self.created = False
+        self.publishing = {}  # account_id -> last code of its PUBLISH; 0: waiting
         self.closing = None  # PJSIP's last log lines, once it is closing
         self.dialogs: dict[tuple[str, str], str | None] = {}
         self.dialing: str | None = None
@@ -189,6 +196,42 @@ class Endpoint:
         for call in self.calls.values():
             if stream in call.native_streams.values():
                 call.digit_sent(found[2], "rfc4733", RFC4733_MS)
+
+    def published(self, account_id, msg):
+        """Follow the PUBLISH of each account, sent (TX) and answered (RX)."""
+        account = self.accounts.get(account_id)
+        if account is None or msg.is_request != (msg.direction == "TX"):
+            return
+        self.publishing.pop(account_id, None)  # the newest goes last
+        if msg.is_request:
+            self.publishing[account_id] = 0
+        elif msg.code // 100 == 2:
+            account.publish_failed = False
+        else:
+            self.publishing[account_id] = msg.code
+
+    def publish_log(self, text):
+        """PJSUA gives no callback for a refused PUBLISH, only this log line,
+        which does not say the account: it is the one with that answer, or the
+        one that has waited longest."""
+        found = PUBLISH_FAILED.search(text)
+        if found is None:
+            return
+        code = int(found[1] or 0)
+        waiting = [key for key, last in self.publishing.items() if last == code]
+        waiting = waiting or [key for key, last in self.publishing.items() if not last]
+        account = self.accounts.get(waiting[0]) if waiting else None
+        if account is None:
+            return
+        del self.publishing[account.account_id]
+        if not account.publish_failed:
+            account.publish_failed = True
+            self.emit(
+                P.PublishFailed,
+                code=code,
+                reason=found[2] or found[3],
+                account_id=account.account_id,
+            )
 
     def sip_identity(self, msg):
         """Resolve the local leg, including two local accounts sharing a Call-ID."""
@@ -618,6 +661,7 @@ class Endpoint:
             pj, f"PJSUA_CALL_HOLD_TYPE_{opt.hold_type.upper()}"
         )
         config.mwiConfig.enabled = opt.mwi
+        config.presConfig.publishEnabled = opt.publish
         # Keep the stack's secure-signaling policy for SDES keys.
         return config
 
@@ -670,6 +714,7 @@ class Endpoint:
         except pj.Error as error:
             self.warn(error.info())
         del self.accounts[account_id]
+        self.publishing.pop(account_id, None)
         transport_id, account = account.transport_id, None
         gc.collect()
         self.lib.transportClose(transport_id)
@@ -682,7 +727,7 @@ class Endpoint:
 
     def set_registration(self, active, account_id=None):
         account = self.account_for(account_id)
-        account.setRegistration(active)
+        account.register(active)
 
     def start_call(self, target, headers=(), account_id=None, ref=None, codec=None):
         """Dial; the call takes `ref` (or a new one) and `codec` (or its

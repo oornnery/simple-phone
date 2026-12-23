@@ -189,6 +189,11 @@ class PhoneEvents:
         activity: str | None = None  # "away", "busy"
 
     @dataclass(kw_only=True)
+    class PublishFailed(PhoneEvent):  # the server refuses PUBLISH: once, until it works
+        code: int  # 405, 489...; 408: no answer
+        reason: str
+
+    @dataclass(kw_only=True)
     class DialogState(PhoneEvent):  # BLF: phone.subscribe(uri, dialog=True)
         uri: str  # the monitored entity
         state: str  # terminated (idle), trying, proceeding, early, confirmed

@@ -42,6 +42,7 @@ As configurações mais usadas:
 | `srtp`, `ice`, `stun_servers`, `public_address` | Segurança da mídia e NAT | desligados |
 | `prack`, `session_timer` | 100rel e RFC 4028: `off`, `optional`, ... | `off` |
 | `text`, `mwi` | Oferece texto em tempo real; assina o estado da caixa postal | `False` |
+| `publish` | Envia ao servidor, com PUBLISH (RFC 3903), o que `set_presence()` diz, depois que a conta registra. Vai para o `domain`, ou pelo `proxy`, como as chamadas. Sem ele, só vê quem assina direto nesta conta | `False` |
 | `follow_redirects`, `accept_transfers` | Segue um 3xx; aceita um REFER | `False`, `True` |
 | `compact_headers` | Envia os nomes de header na forma compacta (`i:`, `f:`, `v:`...). Vale para todas as contas do processo | `False` |
 | `user_agent` | Header `User-Agent` em toda requisição (REGISTER, INVITE...). Vale para todas as contas do processo | nenhum: o PJSUA2 não envia `User-Agent` |
@@ -74,7 +75,7 @@ Alterar `phone.settings` na mão não muda nada. Cada configuração é lida em 
 | | `capture_device`, `playback_device` | `await phone.configure(playback_device=...)`: na hora, para todas as contas |
 | | `amd_initial_silence_ms`, `amd_greeting_ms`, `amd_after_greeting_silence_ms`, `amd_total_ms`, `amd_voice_rms`, `amd_max_words` | `await call.amd(amd_greeting_ms=...)`, para as decisões que ainda faltam |
 | A partir da próxima chamada | As de cima, mais `codec`, `amd`, `text`, `follow_redirects`, `accept_transfers`, `capture_rtp` | `await phone.configure(media="echo", ...)`, para aquela conta. Uma chamada tocando também aceita `media`, `wav`, `speaker`, `record` e `record_mix` em `call.answer(...)` |
-| Quando a conta abre | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `tls_cert_file`, `tls_key_file`, `local_port`, `rtp_port`, `rtp_range`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi` | `await account.close()` e depois `await phone.account(...)` com os valores novos. As chamadas dela terminam; as outras contas continuam. Para a primeira conta, reabra o telefone. `register()` e `unregister()` funcionam a qualquer momento |
+| Quando a conta abre | `server`, `user`, `port`, `auth_user`, `domain`, `proxy`, `account_id`, `display_name`, `register`, `auto_register`, `register_expires`, `register_retry`, `register_headers`, `transport`, `bind_address`, `public_address`, `tls_ca_file`, `tls_verify`, `tls_cert_file`, `tls_key_file`, `local_port`, `rtp_port`, `rtp_range`, `keepalive`, `contact_rewrite`, `via_rewrite`, `sdp_nat_rewrite`, `ice`, `turn_server`, `turn_user`, `turn_password`, `srtp`, `rtcp_mux`, `rtcp_xr`, `prack`, `session_timer`, `session_expires`, `hold_type`, `mwi`, `publish` | `await account.close()` e depois `await phone.account(...)` com os valores novos. As chamadas dela terminam; as outras contas continuam. Para a primeira conta, reabra o telefone. `register()` e `unregister()` funcionam a qualquer momento |
 | Quando o telefone abre | `stun_servers`, `qos`, `ec_tail`, `ptime`, `vad`, `jb_init_ms`, `jb_max_ms`, `rx_drop_pct`, `tx_drop_pct`, `sip_t1_ms`, `sip_t2_ms`, `sip_t4_ms`, `sip_timeout_ms`, `compact_headers`, `user_agent`, `log_level`, `stats_interval`, `max_calls` | Saia do bloco `async with` e abra o telefone de novo: todas as chamadas e contas terminam. Elas pertencem ao processo, então todas as contas usam os valores do primeiro telefone, e uma conta que peça outro valor é recusada |
 
 ### TLS
@@ -206,6 +207,7 @@ event = await call.wait_for(Call.Sip, lambda e: e.message.code == 183, timeout=1
 | `AsyncPhone.Message`, `AsyncPhone.Typing` | `from_uri`, `body`; `from_uri`, `typing` |
 | `AsyncPhone.Presence`, `AsyncPhone.DialogState` | `uri`, `online`, `note`, `activity` (`"away"`, `"busy"` ou `None`); `uri`, `state` |
 | `AsyncPhone.Mwi` | `waiting`, `body` |
+| `AsyncPhone.PublishFailed` | O servidor recusa o `Settings.publish`: `code` (405, 489...), `reason`. Vem uma vez, até um PUBLISH funcionar; cada REGISTER tenta de novo |
 | `AsyncPhone.Rejected` | `code`, `reason`, `remote_uri` de um INVITE recusado antes de virar chamada |
 | `AsyncPhone.Response`, `AsyncPhone.Nat` | Resultados de `request()` e `nat_type()` |
 | `AsyncPhone.DeviceLost` | `direction` (`capture`, `playback`), `reason`: a placa de som falhou; veja [Dispositivos de som](#dispositivos-de-som) |

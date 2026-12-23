@@ -105,6 +105,7 @@ class Config:
     hold_type: str = "rfc3264"  # hold as a=sendonly (rfc3264) or c=0.0.0.0 (rfc2543)
     text: bool = False  # RTT (RFC 4103): offer a T.140 text stream
     mwi: bool = False  # SUBSCRIBE to message-summary: voicemail as Phone.Mwi
+    publish: bool = False  # PUBLISH (RFC 3903) what set_presence() says
     # network and timing
     local_port: int = 5070
     rtp_port: int = 40000
