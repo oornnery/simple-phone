@@ -2154,7 +2154,9 @@ class RoundTripTest(unittest.IsolatedAsyncioTestCase):
                 talking = asyncio.create_task(talk())
                 delays += [await call.round_trip()]
                 delays += await asyncio.gather(call.round_trip(), call.round_trip())
-                self.assertLess(max(delays) - min(delays), 60, delays)
+                # The jitter buffers move it by some frames, other audio or not. An
+                # echo taken for another is off by a tone (0.2 s) or more.
+                self.assertLess(max(delays) - min(delays), 200, delays)
                 await talking
                 for wait in (0, 0.001, 0.05):  # cancelled: nothing stays behind
                     task = asyncio.create_task(call.round_trip())
