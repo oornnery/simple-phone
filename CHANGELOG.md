@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.36
 
 - Android wheels (`arm64_v8a` and `x86_64`, Python 3.13 to 3.15), as artifacts of the `android` workflow and not on PyPI yet: calls with the app open, sound through OpenSL ES.
 - **Breaking:** `Call.DtmfSent` comes once per digit, when the digit starts to go out, with `digit`, `method` and `duration_ms`. It came once per `dtmf()`, with all of them in `digits`. `call.dtmf_sent` has the digits that went out, so it fills up as they do.
