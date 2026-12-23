@@ -438,6 +438,7 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
         await self.answer_with_echo()
         async with self.phone.call(self.other.uri) as call:
             await call.dtmf("123456", method="inband")
+            await call.dtmf("789")  # behind them, and the hold drops it
             await asyncio.sleep(0.3)
             await call.hold()
             await asyncio.sleep(0.1)
@@ -447,6 +448,33 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(call.dtmf_sent, held)
             await call.unhold()
             await until(lambda: call.dtmf_sent == "123456")
+            await asyncio.sleep(0.6)
+            self.assertEqual(call.dtmf_sent, "123456")
+
+    async def test_inband_and_rfc4733_digits_go_out_one_after_the_other(self):
+        await self.answer_with_echo()
+        events = collect(self.other, Call.Dtmf)
+        async with self.phone.call(self.other.uri) as call:
+            for order in (("rfc4733", "inband"), ("inband", "rfc4733")):
+                with self.subTest(order=order):
+                    before = len(events), len(call.dtmf_sent)
+                    loud = []
+
+                    async def hear(loud=loud):
+                        async for frame in call.audio():  # the tones, back
+                            if rms(frame.pcm) > 100:
+                                loud.append(frame)
+
+                    hearing = asyncio.ensure_future(hear())
+                    await asyncio.sleep(0)  # listen first
+                    for digits, method in zip(("123", "456"), order, strict=True):
+                        await call.dtmf(digits, method=method)
+                    # 3 tones of 0.1 s are 15 frames; RTP events cover the audio
+                    await until(lambda loud=loud: len(loud) > 11)
+                    await until(lambda n=before[0]: len(events) == n + 3)
+                    await until(lambda n=before[1]: len(call.dtmf_sent) == n + 6)
+                    hearing.cancel()
+                    self.assertEqual(call.dtmf_sent[before[1] :], "123456")
 
     async def test_rejected_call_raises_with_code(self):
         call = await self.phone.dial(self.other.uri)

@@ -19,7 +19,7 @@ from ..events import CallEvents as C
 from ..events import PhoneEvents as P
 from ..models import Report
 from .account import Account
-from .call import RFC4733_MS, Call, add_headers, destroy_native
+from .call import Call, add_headers, destroy_native
 from .config import (
     DEVICES,
     MAX_ACCOUNTS,
@@ -201,7 +201,7 @@ class Endpoint:
         stream = int(found[1], 16)
         for call in self.calls.values():
             if stream in call.native_streams.values():
-                call.digit_sent(found[2], "rfc4733", RFC4733_MS)
+                call.event_sent(found[2])
 
     def publish_log(self, text):
         failure = self.publishing.failure(text)

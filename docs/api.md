@@ -149,7 +149,7 @@ What a call can do:
 |---|---|
 | `answer(code=200, **media)` | Answer. `answer(183)` starts early media. `media="echo"`, `record="in.wav"` apply to this call |
 | `reject(code=486)`, `hangup()` | Refuse; hang up and return the report |
-| `dtmf(digits, method="rfc4733")` | Send DTMF. Methods: `rfc4733`, `info`, `inband`. Returns at once; the digits go out one after the other, and a hang-up drops the ones left. A hold by either end drops the `rfc4733` ones too; `inband` ones wait for it to end |
+| `dtmf(digits, method="rfc4733")` | Send DTMF. Methods: `rfc4733`, `info`, `inband`. Returns at once; the digits go out one after the other, and a hang-up drops the ones left. A hold by either end drops the `rfc4733` ones too; `inband` ones wait for it to end. RTP events replace the audio, so `rfc4733` and `inband` digits wait for each other; one that waited and is then refused comes as `AsyncPhone.Warning` |
 | `gather(length=None, timeout=5, finish_on="#")` | Collect DTMF received |
 | `hold()`, `unhold()` | Return when the re-INVITE is answered. They wait behind another one under way, and try again after up to 4 s when both ends sent one at once (491) |
 | `transfer(target)`, `attended_transfer(other)` | REFER; progress arrives as `Call.TransferStatus` |

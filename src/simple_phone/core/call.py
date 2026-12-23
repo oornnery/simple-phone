@@ -3,6 +3,7 @@
 import gc
 import threading
 import time
+from collections import deque
 from dataclasses import replace
 from itertools import count
 from uuid import uuid4
@@ -177,6 +178,9 @@ class Call(pj.Call):
         self.native_streams = {}  # media index -> pjmedia_stream address
         self.dtmf_open = {}  # method -> its digit still sounding
         self.dtmf_sent = []
+        self.digits_due = deque()  # (method, digits) that wait for their turn
+        self.events_due = 0  # RFC 4733 digits PJMEDIA has not started
+        self.events_end = 0.0  # when the last one it started is over
         self.tones_due = ""  # in-band digits still to sound
         self.tones_next = 0.0  # when the next one can start
         self.tones_polled = self.started
@@ -363,6 +367,8 @@ class Call(pj.Call):
         self.sample_stream(int(prm.streamIdx), "stream_destroyed")
         self.native_streams.pop(int(prm.streamIdx), None)
         self.end_digit("rfc4733")  # its end cannot come any more
+        self.events_due = 0  # PJMEDIA drops them with the stream
+        self.digits_due = deque(d for d in self.digits_due if d[0] != "rfc4733")
         # Its bridge port goes with it, and PJSIP reuses free numbers: the
         # next port can have this one's number and still needs wiring.
         self.port = None
@@ -817,12 +823,11 @@ class Call(pj.Call):
         if not digits or set(digits) - DTMF_DIGITS:
             raise ValueError("DTMF accepts only 0-9, *, #, A-D")
         match method:
-            case "inband":
-                self.play_digits(digits)
-                self.tones_next = max(self.tones_next, time.monotonic())
-                self.tones_due += digits
-            case "rfc4733":
-                self.dialDtmf(digits)  # PJMEDIA logs each one: Endpoint.stream_log
+            case "inband" | "rfc4733":
+                if self.digits_due or self.digits_covered(method):
+                    self.digits_due.append((method, digits))  # poll_digits()
+                else:
+                    self.start_digits(method, digits)
             case "info":  # one request per digit, all at once
                 params = pj.CallSendDtmfParam()
                 params.method, params.digits = pj.PJSUA_DTMF_METHOD_SIP_INFO, digits
@@ -833,15 +838,42 @@ class Call(pj.Call):
             case _:
                 raise ValueError("DTMF method must be rfc4733, info or inband")
 
+    def digits_covered(self, method):
+        """The other method is still going out. RTP events replace the audio,
+        so the tones that meet them are lost."""
+        now = time.monotonic()
+        if method == "inband":
+            return self.events_due > 0 or now < self.events_end
+        return bool(self.tones_due) or now < self.tones_next
+
+    def start_digits(self, method, digits):
+        if method == "inband":
+            self.play_digits(digits)
+            self.tones_next = max(self.tones_next, time.monotonic())
+            self.tones_due += digits
+        else:
+            self.dialDtmf(digits)  # PJMEDIA logs each one: Endpoint.stream_log
+            self.events_due += len(digits)
+
+    def event_sent(self, digit):
+        """PJMEDIA started an RFC 4733 digit. It ends on a whole packet, and
+        two more repeat the end."""
+        self.events_due = max(self.events_due - 1, 0)
+        ptime = next(reversed(self.streams.values()), {}).get("ptime_ms") or 20
+        length = RFC4733_MS + 3 * ptime + INBAND_GAP_MS
+        self.events_end = time.monotonic() + length / 1000
+        self.digit_sent(digit, "rfc4733", RFC4733_MS)
+
     def digit_sent(self, digit, method, duration, late=0.0):
         """A digit started to go out, `late` seconds ago."""
         fields = {"digit": digit, "method": method, "duration_ms": duration}
         self.dtmf_sent.append({"at": utc_now(late), **fields})
         self.emit(C.DtmfSent, at=time.time() - late, **fields)
 
-    def poll_tones(self):
-        """Report the in-band digits that have started to sound. The generator
-        tells nobody: timed by our clock, which stops with it on hold."""
+    def poll_digits(self):
+        """Report the in-band digits that have started to sound, and start the
+        ones whose turn has come. The generator tells nobody: timed by our
+        clock, which stops with it on hold."""
         now = time.monotonic()
         since, self.tones_polled = self.tones_polled, now
         if self.port is None:
@@ -852,6 +884,13 @@ class Call(pj.Call):
             late = now - self.tones_next  # this thread may have been busy
             self.tones_next += (INBAND_MS + INBAND_GAP_MS) / 1000
             self.digit_sent(digit, "inband", INBAND_MS, late)
+        while self.digits_due and not self.ended_at:
+            if self.digits_covered(self.digits_due[0][0]):
+                return
+            try:
+                self.start_digits(*self.digits_due.popleft())
+            except pj.Error as exc:  # nobody waits for it: a Warning
+                self.error = exc.info()
 
     def hold(self):
         self.setHold(call_op())
