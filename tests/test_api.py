@@ -102,6 +102,34 @@ class SlowPeer:
         status = [f"SIP/2.0 {code} Test", *echo, *headers, "Content-Length: 0", "", ""]
         self.sock.sendto("\r\n".join(status).encode(), address)
 
+    def serve(self, refuse=lambda text: False):
+        """Take every request, as a registrar does, but the ones to refuse."""
+
+        def run():
+            published = 0
+            while self.sock.fileno() >= 0:
+                try:
+                    data, address = self.sock.recvfrom(65535)
+                except OSError:  # closed, or nothing for a while
+                    continue
+                text = data.decode()
+                request = text.split("\r\n"), address
+                expires = re.search(r"(?mi)^Expires: *(\d+)", text)
+                headers = [f"Expires: {expires[1]}"] if expires else []
+                if text.startswith("REGISTER"):
+                    contact = re.search(r"(?m)^Contact: *(.*?)\r?$", text)[1]
+                    seconds = expires[1] if expires else "300"
+                    headers = [f"Contact: {contact};expires={seconds}"]
+                if text.startswith("PUBLISH"):
+                    published += 1
+                    headers.append(f"SIP-ETag: tag{published}")
+                if refuse(text):
+                    self.answer(request, 489)
+                else:
+                    self.answer(request, 200, *headers)
+
+        threading.Thread(target=run, daemon=True).start()
+
 
 @dataclass(kw_only=True)
 class Note(CallEvent):
@@ -866,6 +894,81 @@ class ContractTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(second.state, "CONFIRMED")
             self.assertEqual(phone.errors, [])
 
+    async def test_a_phone_without_an_account_opens_and_closes_each_one(self):
+        shared = {"log_level": 0, "register": False, "local_port": 5090}
+        limits = Limits(max_calls=8)
+        async with AsyncPhone(rtp_port=46000, limits=limits, **shared) as phone:
+            with self.assertRaisesRegex(PhoneError, r"phone\.account\(\)"):
+                await phone.dial("sip:1001@127.0.0.1")
+            with self.assertRaisesRegex(ValueError, "server and user"):
+                await phone.account(user="1001")  # there is no server to keep
+            self.assertTrue(await phone.capabilities())
+
+            a = await phone.account(server="127.0.0.1", user="1001")
+            self.assertEqual(
+                (a.settings.local_port, a.settings.rtp_port), (5090, 46000)
+            )
+            with self.assertRaises(PhoneError):  # not in the name of the account
+                await phone.dial(a.uri)
+            b = await phone.account(server="127.0.0.1", user="1002")
+            c = await phone.account(server="127.0.0.1", user="1003")
+            for account in (a, b):
+                account.on(AsyncPhone.Incoming)(lambda e: e.call.answer(media="echo"))
+            async with c.call(b.uri) as call:
+                await a.close()  # the first one opened
+                a = await phone.account(server="127.0.0.1", user="1001", codec="PCMU")
+                a.on(AsyncPhone.Incoming)(lambda e: e.call.answer(media="echo"))
+                async with c.call(a.uri) as second:
+                    self.assertEqual(second.state, "CONFIRMED")
+                self.assertEqual(call.state, "CONFIRMED")
+            for account in (a, b, c):  # and with none left, it opens again
+                await account.close()
+            d = await phone.account(server="127.0.0.1", user="1004")
+            self.assertEqual(d.settings.local_port, 5090)
+            self.assertEqual(phone.errors, [])
+        with self.assertRaisesRegex(ValueError, "server and user"):
+            AsyncPhone(user="1001")
+
+    async def test_a_registered_account_opens_again_at_once(self):
+        server = SlowPeer()
+        self.addCleanup(server.sock.close)
+        server.serve()
+        port = server.sock.getsockname()[1]
+        async with AsyncPhone(
+            log_level=0, local_port=5090, rtp_port=46000, port=port
+        ) as phone:
+            with self.assertRaisesRegex(ValueError, "server and user"):
+                await phone.account(Settings())
+            a = await phone.account(server="127.0.0.1", user="1001")
+            closing = asyncio.create_task(a.close())
+            await asyncio.sleep(0)
+            closing.cancel()  # the core closes it all the same
+            await asyncio.wait({closing})
+            for _ in range(3):  # the unregister may still hold the port
+                a = await phone.account(server="127.0.0.1", user="1001")
+                self.assertTrue(a.registered)
+                self.assertEqual(a.settings.port, port)  # as in the phone
+                await a.close()
+            self.assertEqual(phone.errors, [])
+
+    async def test_a_port_of_another_program_is_always_an_error(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as taken:
+                taken.bind(("0.0.0.0", 0))
+                port = taken.getsockname()[1]
+                for _ in range(2):  # the first failure does not make it ours
+                    with self.assertRaises(PortInUse):
+                        await phone.account(user="1002", local_port=port)
+
+    async def test_accounts_open_while_another_one_reopens(self):
+        async with AsyncPhone(local("1001", "a", 46000)) as phone:
+            account = await phone.account(user="1002")
+            _, again, new = await asyncio.gather(
+                account.close(), phone.account(user="1002"), phone.account(user="1003")
+            )
+            ports = {p.settings.local_port for p in (phone, again, new)}
+            self.assertEqual(len(ports), 3)
+
     async def test_an_account_closes_with_its_block(self):
         async with AsyncPhone(local("1001", "a", 46000)) as phone:
             with self.assertRaises(ZeroDivisionError):
@@ -1298,33 +1401,13 @@ class EvidenceTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(server.sock.close)
         got, refuse = [], False
 
-        def serve():
-            while True:
-                try:
-                    data, address = server.sock.recvfrom(65535)
-                except OSError:  # closed, or nothing for a while
-                    if server.sock.fileno() < 0:
-                        return
-                    continue
-                text = data.decode()
-                lines = text.split("\r\n")
-                kind = lines[0].split()[0]
-                expires = re.search(r"(?mi)^Expires: *(\d+)", text)
-                headers = [f"Expires: {expires[1]}"] if expires else []
-                if kind == "REGISTER":
-                    contact = re.search(r"(?m)^Contact: *(.*?)\r?$", text)[1]
-                    seconds = expires[1] if expires else "300"
-                    headers = [f"Contact: {contact};expires={seconds}"]
-                if kind == "PUBLISH":
-                    got.append(text)
-                    if refuse:
-                        server.answer((lines, address), 489)
-                        continue
-                    headers.append(f"SIP-ETag: tag{len(got)}")
-                server.answer((lines, address), 200, *headers)
+        def refused(text):
+            if text.startswith("PUBLISH"):
+                got.append(text)
+                return refuse
+            return False
 
-        worker = threading.Thread(target=serve, daemon=True)
-        worker.start()
+        server.serve(refused)
         port = server.sock.getsockname()[1]
         account = await self.phone.account(
             replace(

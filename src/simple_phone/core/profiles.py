@@ -58,14 +58,15 @@ def derive_account(base: Config, values: dict, accounts: list[Config]) -> Config
     the ones of the `accounts` already open."""
     # A different identity must not silently reuse the main account's login
     # or routing. Media/device defaults can still be inherited.
+    above = [(a.rtp_port + a.rtp_range + 101) // 2 * 2 for a in accounts]
     values = {
-        "rtp_port": (max(a.rtp_port + a.rtp_range for a in accounts) + 101) // 2 * 2,
+        "rtp_port": max(above, default=base.rtp_port),
         # its own SIP port: incoming calls are routed by the port they reach
         "local_port": base.local_port + len(accounts) if base.local_port else 0,
         "auth_user": None,
         **values,
     }
-    if values.get("server", base.server) != base.server:
+    if base.server and values.get("server", base.server) != base.server:
         values = {"domain": None, "proxy": None, "port": 5060, **values}
     # The endpoint validates the rest when it opens the account.
     return replace(base, **values)

@@ -114,7 +114,8 @@ class Engine:
                     "Only one Engine per process; use accounts/calls or separate processes"
                 )
             with Endpoint(self.config, self.emit) as endpoint:
-                endpoint.open_account(self.password)
+                if self.config.user:
+                    endpoint.open_account(self.password)
                 self.endpoint = endpoint
                 self.ready.set()
                 self._loop(endpoint)

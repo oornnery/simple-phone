@@ -153,6 +153,7 @@ class Endpoint:
         self.listener = listener or (lambda event: None)
         self._lib: Library | None = Library(self)
         self.writer: LogWriter | None = LogWriter(self)
+        self.closed_ports = set()  # SIP ports of the accounts already closed
         self.accounts = {}
         self.calls = {}
         self.audio = None
@@ -319,7 +320,7 @@ class Endpoint:
                 opt.sip_t1_ms, opt.sip_t2_ms, opt.sip_t4_ms, opt.sip_timeout_ms
             )
             pj.routeIncomingByTransport()
-            self.transport_id = self.create_transport(opt)
+            self.transport_id = self.create_transport(opt) if opt.user else None
             self.lib.libStart()
             self.setup_audio()
             for codec in self.lib.codecEnum2():
@@ -561,6 +562,8 @@ class Endpoint:
                     self.lib.codecSetPriority(codec_id, 255 - rank)
 
     def validate_account(self, opt):
+        if not opt.user:
+            raise ValueError("server and user are required")
         if not opt.account_id or any(c.isspace() for c in opt.account_id):
             raise ValueError("account_id must be nonempty, without spaces")
         if opt.account_id in self.accounts:
@@ -574,7 +577,7 @@ class Endpoint:
         )
         if shared:
             raise ValueError(
-                f"{', '.join(shared)}: shared by all accounts, set on the first one"
+                f"{', '.join(shared)}: shared by all accounts, set on the phone"
             )
         for account in self.accounts.values():
             if opt.local_port and account.config.local_port == opt.local_port:
@@ -669,7 +672,7 @@ class Endpoint:
         opt = config or self.config
         self.validate_account(opt)
         self.enable_codecs(opt.codec)
-        first = not self.accounts
+        first = not self.accounts and self.transport_id is not None
         transport_id = self.transport_id if first else self.create_transport(opt)
         native = self.account_config(opt, password, transport_id)
         account = Account(self, opt, password)
@@ -715,14 +718,16 @@ class Endpoint:
             self.warn(error.info())
         del self.accounts[account_id]
         self.publishing.pop(account_id, None)
-        transport_id, account = account.transport_id, None
+        port, transport_id = account.config.local_port, account.transport_id
+        account = None
         gc.collect()
         self.lib.transportClose(transport_id)
+        self.closed_ports.add(port)
 
     def account_for(self, account_id=None):
-        account = self.accounts[account_id] if account_id else self.account
+        account = self.account if account_id is None else self.accounts.get(account_id)
         if account is None:
-            raise RuntimeError("No SIP account")
+            raise RuntimeError("No SIP account here: use one from phone.account()")
         return account
 
     def set_registration(self, active, account_id=None):

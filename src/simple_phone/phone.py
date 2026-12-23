@@ -37,6 +37,7 @@ from .models import (
     Limits,
     PhoneError,
     PoolTimeout,
+    PortInUse,
     Settings,
     Timeouts,
     WaitTimeout,
@@ -77,6 +78,8 @@ class AsyncPhone(PhoneEvents):
         # The endpoint takes up to MAX_CALLS calls (the compiled limit);
         # Limits only paces the calls this phone dials.
         self.settings = replace(settings, max_calls=MAX_CALLS)
+        if not settings.user:  # PJSIP alone; "": what belongs to no account
+            self.settings.account_id = ""
         self.password = password  # Digest; the login is Settings.auth_user
         self.registered = False
         self.reg = None  # last REGISTER status, e.g. "200 OK"
@@ -145,8 +148,10 @@ class AsyncPhone(PhoneEvents):
 
     async def close(self) -> None:
         """The phone that opened PJSIP: hang up, unregister and stop it, with
-        every account. An account from phone.account(): end its calls,
-        unregister and free its SIP port; the other accounts go on."""
+        every account (to close and reopen each one alone, open the phone
+        without server and user, and every account with account()). An account
+        from phone.account(): end its calls, unregister and free its SIP port;
+        the other accounts go on."""
         if self._hub is not None and not self._owner:
             if self._closing is not None:  # already closing: wait for it
                 await self._closing.wait()
@@ -171,7 +176,8 @@ class AsyncPhone(PhoneEvents):
             phone.registered = False
 
     async def _ready(self):
-        if self.settings.register and self.settings.auto_register:
+        s = self.settings
+        if s.user and s.register and s.auto_register:
             await self.wait_registered()
 
     async def account(self, settings=None, *, password=None, **fields) -> AsyncPhone:
@@ -184,21 +190,19 @@ class AsyncPhone(PhoneEvents):
             async with await phone.account(user="1002") as far:  # closed after it
         """
         hub = self._require()
-        accounts = [phone.settings for phone in hub.phones.values()]
-        if isinstance(settings, Settings):
-            settings = replace(settings, **fields)
-        elif settings is not None:  # a profile path
-            settings, variable = load_account(settings, self.settings, accounts)
-            password = password or os.environ.get(variable)
-        elif "user" not in fields:
-            raise ValueError("account() needs user=... (or Settings, or a profile)")
-        else:
-            values = {"account_id": fields["user"], **fields}
-            settings = derive_account(self.settings, values, accounts)
-        used = {account.local_port for account in accounts}
-        port = settings.local_port
-        while port and port in used:  # e.g. Settings() left at its default port
-            port += 1
+        given = settings, password, fields
+        while True:
+            settings, password = self._account_settings(*given)
+            closing = getattr(hub.phones.get(settings.account_id), "_closing", None)
+            if closing is None:
+                break
+            # The same account, still closing: reopen after. Its ports are
+            # chosen then, among the accounts open by that time.
+            await closing.wait()
+        if not (settings.server and settings.user):
+            raise ValueError("server and user are required")
+        # taken e.g. by Settings() left at its default port
+        port = hub.free_port(settings.local_port)
         other = AsyncPhone(
             replace(settings, local_port=port),
             password=password,
@@ -207,22 +211,47 @@ class AsyncPhone(PhoneEvents):
             stt=self.stt,
             tts=self.tts,
         )
-        closing = getattr(hub.phones.get(other.account_id), "_closing", None)
-        if closing is not None:  # the same account, still closing: reopen after
-            await closing.wait()
         if other.account_id in hub.phones:
             raise PhoneError(f"Duplicate account_id: {other.account_id}")
         other._hub, other._owner = hub, False
         hub.phones[other.account_id] = other
         try:
-            await other._run(
-                hub.engine.endpoint.open_account, other.password, other.settings
-            )
+            await self._open_account(other)
             await other._ready()
         except BaseException:  # cancelled, or not registered: no account left
             await other.close()
             raise
         return other
+
+    def _account_settings(self, settings, password, fields):
+        """What account() was given, as (Settings, password)."""
+        phones = self._require().phones.values()
+        accounts = [p.settings for p in phones if p.settings.user]
+        if isinstance(settings, Settings):
+            return replace(settings, **fields), password
+        if settings is not None:  # a profile path
+            settings, variable = load_account(settings, self.settings, accounts)
+            return settings, password or os.environ.get(variable)
+        if "user" not in fields:
+            raise ValueError("account() needs user=... (or Settings, or a profile)")
+        values = {"account_id": fields["user"], **fields}
+        return derive_account(self.settings, values, accounts), password
+
+    async def _open_account(self, other):
+        """Open it in the core. PJSIP keeps the port of a closed account for
+        some seconds, for the answer to its last requests: take the next one."""
+        hub, first = self._require(), other.settings.local_port
+        while True:
+            try:
+                await other._run(
+                    hub.engine.endpoint.open_account, other.password, other.settings
+                )
+                return
+            except PortInUse:
+                if first not in hub.engine.endpoint.closed_ports:
+                    raise
+            port = hub.free_port(other.settings.local_port + 1)
+            other.settings = replace(other.settings, local_port=port)
 
     def _require(self):
         if self._hub is None:
@@ -655,6 +684,13 @@ class _Hub:
 
     def outgoing(self):
         return sum(1 for call in self.calls.values() if not call.incoming)
+
+    def free_port(self, port):
+        """`port`, or the next one that no account has (0: any)."""
+        used = {p.settings.local_port for p in self.phones.values() if p.settings.user}
+        while port and port in used:
+            port += 1
+        return port
 
     def forget(self, call):
         """A dial that failed before the core took the call."""

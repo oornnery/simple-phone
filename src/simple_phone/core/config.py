@@ -64,9 +64,9 @@ RANGES = {
 
 @dataclass
 class Config:
-    # account
-    server: str
-    user: str
+    # account; without server and user, a phone that only opens PJSIP
+    server: str = ""
+    user: str = ""
     port: int = 5060
     auth_user: str | None = None
     domain: str | None = None
@@ -151,7 +151,7 @@ class Config:
 
     def __post_init__(self):
         self.domain = self.domain or self.server
-        if not self.server or not self.user:
+        if bool(self.server) != bool(self.user):
             raise ValueError("server and user are required")
         for name, allowed in CHOICES.items():
             if getattr(self, name) not in allowed:
