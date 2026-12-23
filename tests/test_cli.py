@@ -435,7 +435,11 @@ async def main():
                 await asyncio.sleep(0.02)
             assert 0 < max(levels) <= 100, levels
             async with phone.recording(FOLDER / "b.wav"):  # two at once
-                await asyncio.sleep(0.3)
+                newest = lambda: list(endpoint.local_recordings.values())[-1]
+                for _ in range(50):  # until sound arrives: a busy machine is late
+                    if await phone._run(lambda: newest().file.tell()):
+                        break
+                    await asyncio.sleep(0.1)
             assert recorded(FOLDER / "b.wav")  # complete, and the other goes on
         pcm = recorded(FOLDER / "a.wav")
         assert rms(pcm) > 0  # the null card runs through the noise, then silence

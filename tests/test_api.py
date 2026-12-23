@@ -1809,7 +1809,11 @@ class RoundTripTest(unittest.IsolatedAsyncioTestCase):
                     task.cancel()
                     await asyncio.wait({task})
                 self.assertFalse(call._audio_queues)
-                left = await call._do(lambda c: (len(c.taps), len(c.streams_out)))
+                for _ in range(50):  # the engine undoes a cancelled one later
+                    left = await call._do(lambda c: (len(c.taps), len(c.streams_out)))
+                    if left == (0, 1):
+                        break
+                    await asyncio.sleep(0.1)
                 self.assertEqual(left, (0, 1))  # the stream of the talk
             with self.assertRaises(CallEnded):
                 await call.round_trip()
