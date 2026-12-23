@@ -277,6 +277,9 @@ async with call.playing("aviso.wav", start=12.5) as aviso:  # a partir de 12,5 s
 async with call.playing("musica.wav") as musica:  # o mesmo, enviado ao outro lado
     await musica.wait()  # até tocar tudo, ou a chamada acabar
 
+async with phone.recording("mic.wav") as microfone:  # o microfone, sem chamada
+    nivel = await microfone.level()  # 0 a 100, para um medidor
+
 async with call.recording("trecho.wav", mix="both"):  # record() para um bloco
     ...  # depois dele o arquivo está completo
 
@@ -294,6 +297,8 @@ Uma espera para o áudio da chamada, e tudo o que estava ligado a ele volta junt
 ### Dispositivos de som
 
 `await phone.devices()` lista os dispositivos, e `await phone.configure(capture_device=1, playback_device=2)` escolhe pelo `id`. Há uma placa de som por processo, então a escolha vale para todas as contas e na hora: as chamadas em andamento passam para o novo dispositivo e o RTP delas não para. Um dispositivo que não existe ou não abre levanta um erro, e o antigo continua.
+
+`phone.recording(path)` grava o `capture_device` em um WAV (16 kHz, mono) sem chamada. Se a placa não abre, levanta `DeviceError` e não mexe no arquivo.
 
 Quando a placa falha durante uma chamada (um headset USB é desconectado), o telefone emite `AsyncPhone.DeviceLost` na primeira conta e segue sem ela: as chamadas continuam, enviam silêncio no lugar do microfone, e as gravações seguem. Nada é reaberto sozinho. Chame `devices()` para ver a lista nova (os ids podem mudar) e `configure()` para escolher de novo. O PJSIP avisa a falha no Linux (ALSA), no macOS e no Windows (WMME).
 
@@ -416,6 +421,7 @@ Cancelar a tarefa que espera (`task.cancel()`, `asyncio.timeout()`, Ctrl+C) é s
 | `phone.dial()`, `phone.call()` | Nenhuma chamada: a que estava sendo discada é desligada e a vaga de `Limits` fica livre. Se `dial()` já tinha retornado, a chamada é sua para desligar |
 | `call.answer()` | A chamada, atendida ou ainda tocando: leia `call.state` |
 | `call.play()`, `phone.play()`, `playing()` | O som para e o player é liberado |
+| `call.recording()`, `phone.recording()` | O arquivo fica completo, com o que foi gravado até ali |
 | `call.hangup()` | A chamada termina mesmo assim; só a espera pelo relatório para |
 | `call.audio()`, `call.events()`, `phone.events()` | O stream é fechado |
 | `phone.account()` | Nenhuma conta: ela é fechada de novo, com a porta SIP |

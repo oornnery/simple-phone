@@ -264,6 +264,11 @@ class CommandsTest(unittest.TestCase):
 NULL_SOUND_CARD = """
 pcm.!default { type null hint { show on description "Null (default)" } }
 pcm.nulldev { type null hint { show on description "Null device" } }
+pcm.noisy {
+    type file slave.pcm nulldev file /dev/null infile "NOISE" format raw
+    hint { show on description "A microphone that hears noise" }
+}
+pcm.broken { type hw card 99 hint { show on description "Does not open" } }
 # PJSIP opens the control of every real card: without this, a machine that
 # has one fails with "Invalid CTL hw:0" (CI has no card).
 ctl.hw { @args [ CARD ] @args.CARD { type string } type hw card $CARD }
@@ -403,6 +408,80 @@ asyncio.run(main())
 """
 
 
+RECORD_THE_MICROPHONE = """
+import asyncio, os, tempfile, wave
+from pathlib import Path
+from simple_phone import AsyncPhone, Phone, PhoneError
+from simple_phone.media import rms
+
+FOLDER = Path(tempfile.mkdtemp())
+SETTINGS = dict(server="127.0.0.1", user="1001", register=False, log_level=0,
+                local_port=5097, rtp_port=42000)
+
+def recorded(path):
+    with wave.open(str(path), "rb") as audio:
+        assert audio.getframerate() == 16000 and audio.getnchannels() == 1
+        return audio.readframes(audio.getnframes())
+
+async def main():
+    async with AsyncPhone(**SETTINGS) as phone:
+        endpoint = phone._endpoint
+        names = [d["name"] for d in await phone.devices()]
+        await phone.configure(capture_device=names.index("noisy"))
+        async with phone.recording(FOLDER / "a.wav") as microphone:
+            levels = []
+            for _ in range(25):
+                levels.append(await microphone.level())
+                await asyncio.sleep(0.02)
+            assert 0 < max(levels) <= 100, levels
+            async with phone.recording(FOLDER / "b.wav"):  # two at once
+                await asyncio.sleep(0.3)
+            assert recorded(FOLDER / "b.wav")  # complete, and the other goes on
+        pcm = recorded(FOLDER / "a.wav")
+        assert rms(pcm) > 0  # the null card runs through the noise, then silence
+        assert await phone._run(lambda: endpoint.audio) == (False,)  # card closed
+
+        account = await phone.account(user="1002")  # closed inside its blocks
+        async with account.recording(FOLDER / "d.wav"):
+            async with account.playing(FOLDER / "a.wav", loop=True):
+                await asyncio.sleep(0.2)
+                await account.close()
+        assert recorded(FOLDER / "d.wav")
+        left = lambda: (endpoint.local_recordings, endpoint.local_players)
+        assert await phone._run(left) == ({}, {}), await phone._run(left)
+
+        kept = FOLDER / "kept.wav"
+        kept.write_bytes(b"mine")
+        await phone.configure(capture_device=names.index("broken"))
+        try:
+            async with phone.recording(kept):
+                raise AssertionError("the broken device opened")
+        except PhoneError as error:
+            print(error)
+        assert kept.read_bytes() == b"mine"  # no card, no new file
+        assert await phone._run(lambda: endpoint.local_recordings) == {}
+        await phone.configure(capture_device=names.index("noisy"))
+
+        for after in (0, 0.002, 0.05):  # cancelled while it starts
+            async def record():
+                async with phone.recording(FOLDER / "c.wav"):
+                    await asyncio.sleep(5)
+            task = asyncio.create_task(record())
+            await asyncio.sleep(after)
+            task.cancel()
+            await asyncio.wait({task})
+        await asyncio.sleep(0.2)
+        assert await phone._run(lambda: endpoint.local_recordings) == {}
+
+asyncio.run(main())
+
+with Phone(**SETTINGS) as phone:  # no await
+    with phone.recording(FOLDER / "sync.wav") as microphone:
+        assert microphone.level() == 0  # the default device is silent
+    recorded(FOLDER / "sync.wav")
+"""
+
+
 @unittest.skipUnless(sys.platform == "linux", "ALSA null devices")
 class SoundCardTest(unittest.TestCase):
     """mic, speaker and device ids, on ALSA null devices (no hardware)."""
@@ -427,7 +506,10 @@ class SoundCardTest(unittest.TestCase):
 
     def setUp(self):
         folder = Path(tempfile.mkdtemp())
-        (folder / "alsa.conf").write_text(NULL_SOUND_CARD)
+        (folder / "noise.raw").write_bytes(noise(60, rate=16000))
+        (folder / "alsa.conf").write_text(
+            NULL_SOUND_CARD.replace("NOISE", str(folder / "noise.raw"))
+        )
         self.env = {**os.environ, "ALSA_CONFIG_PATH": str(folder / "alsa.conf")}
 
     def test_devices_have_numeric_ids(self):
@@ -440,6 +522,9 @@ class SoundCardTest(unittest.TestCase):
 
     def test_devices_swap_and_fail_during_a_call(self):
         self.run_script(DEVICES_DURING_A_CALL)
+
+    def test_phone_recording_the_microphone(self):
+        self.run_script(RECORD_THE_MICROPHONE)
 
     def run_script(self, source):
         script = Path(tempfile.mkdtemp()) / "script.py"

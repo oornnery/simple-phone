@@ -280,6 +280,9 @@ async with call.playing("prompt.wav", start=12.5) as prompt:  # from 12.5 s in
 async with call.recording("part.wav", mix="both"):  # record() for a block
     ...  # after it the file is complete
 
+async with phone.recording("mic.wav") as microphone:  # the microphone, no call needed
+    level = await microphone.level()  # 0 to 100, for a meter
+
 async for frame in call.audio():  # received audio: 20 ms, 8 kHz, 16-bit mono
     ...
 stream = await call.stream(rate=16000)  # audio from Python
@@ -294,6 +297,8 @@ A hold stops the call's audio, and everything that was connected to it comes bac
 ### Sound devices
 
 `await phone.devices()` lists them, and `await phone.configure(capture_device=1, playback_device=2)` chooses, by `id`. There is one sound card per process, so the choice is every account's, and it applies at once: calls in progress move to the new device and their RTP does not stop. A device that does not exist or does not open raises an error, and the old one stays.
+
+`phone.recording(path)` records the `capture_device` to a WAV (16 kHz, mono) without a call. If the card does not open it raises `DeviceError` and does not touch the file.
 
 When the card fails during a call (a USB headset is unplugged), the phone emits `AsyncPhone.DeviceLost` on the first account and goes on without it: calls stay up, they send silence in place of the microphone, and recordings continue. Nothing is reopened on its own. Call `devices()` for the new list (the ids can change) and `configure()` to choose again. PJSIP reports the failure on Linux (ALSA), macOS and Windows (WMME).
 
@@ -412,6 +417,7 @@ Cancelling the task that waits (`task.cancel()`, `asyncio.timeout()`, Ctrl+C) is
 | `phone.dial()`, `phone.call()` | No call: the one being dialled is hung up and its slot of `Limits` is free. If `dial()` had returned, the call is yours to hang up |
 | `call.answer()` | The call, answered or still ringing: read `call.state` |
 | `call.play()`, `phone.play()`, `playing()` | The sound stops and its player is freed |
+| `call.recording()`, `phone.recording()` | The file is complete, with what was recorded so far |
 | `call.hangup()` | The call still ends; only the wait for its report stops |
 | `call.audio()`, `call.events()`, `phone.events()` | The stream is closed |
 | `phone.account()` | No account: it is closed again, with its SIP port |

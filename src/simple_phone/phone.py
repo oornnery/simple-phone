@@ -32,7 +32,7 @@ from .core.config import DEVICES, MAX_CALLS
 from .core.engine import Engine
 from .core.profiles import derive_account, load_account, load_profile
 from .events import CallEvents, PhoneEvents
-from .media import Playback, playing
+from .media import Microphone, Playback, playing
 from .models import (
     Capabilities,
     Limits,
@@ -272,23 +272,8 @@ class AsyncPhone(PhoneEvents):
         return endpoint
 
     async def _run(self, function, *args, undo=None):
-        """function(*args) on the engine thread. Cancelling the task that
-        waits does not cancel the function, which still runs; `undo(result)`
-        then runs after it, so what it started is not left behind."""
-        engine = self._require().engine
-        job = engine.submit(function, *args)
-        waiting = asyncio.wrap_future(job)
-        waiting.add_done_callback(_retrieve)
-        try:
-            return await asyncio.shield(waiting)
-        except asyncio.CancelledError:
-            if undo is not None:
-                job.add_done_callback(
-                    lambda done: done.exception() or engine.submit(undo, done.result())
-                )
-            raise
-        except RuntimeError as exc:
-            raise phone_error(exc) from exc
+        """_Hub.run(), while this phone or account is open."""
+        return await self._require().run(function, *args, undo=undo)
 
     # -- registration --
 
@@ -506,18 +491,35 @@ class AsyncPhone(PhoneEvents):
         `start` seconds into the file. The sound stops with the block; pause()
         and resume() it, and ask its position()."""
         endpoint = self._endpoint
+        run = self._require().run  # works after an account of ours closes
 
         async def set_paused(token, paused):
-            await self._run(endpoint.pause_local, token, paused)
+            await run(endpoint.pause_local, token, paused)
 
         async def stop(token):
-            await self._run(endpoint.stop_local, token)
+            await run(endpoint.stop_local, token)
 
         open_ = partial(
-            self._run, endpoint.play_local, str(path), loop, undo=endpoint.stop_local
+            run, endpoint.play_local, str(path), loop, undo=endpoint.stop_local
         )
         async with playing(path, loop, start, open_, set_paused, stop) as sound:
             yield sound
+
+    @contextlib.asynccontextmanager
+    async def recording(self, path) -> AsyncGenerator[Microphone]:
+        """Record this phone's microphone, the calls' capture_device, to a WAV
+        during the `async with` block, with no call. The file is complete
+        after it; meanwhile level() feeds a meter. call.recording() records a
+        call instead."""
+        endpoint = self._endpoint
+        run = self._require().run  # works after an account of ours closes
+        stop = endpoint.stop_local_recording
+        token = await run(endpoint.record_local, str(path), undo=stop)
+        try:
+            yield Microphone(partial(run, endpoint.microphone_level))
+        finally:
+            with contextlib.suppress(PhoneError):  # the phone has closed
+                await run(stop, token)
 
     async def capabilities(self) -> Capabilities:
         """What this install can do: PJSIP version, transports, TLS, SRTP,
@@ -665,6 +667,25 @@ class _Hub:
         self.queued = Counter()  # account_id -> dials in its slots, not yet in ours
         self.slots_changed = asyncio.Event()
         self.unsubscribe = engine.subscribe(self._from_engine)
+
+    async def run(self, function, *args, undo=None):
+        """function(*args) on the engine thread. Cancelling the task that
+        waits does not cancel the function, which still runs; `undo(result)`
+        then runs after it, so what it started is not left behind."""
+        engine = self.engine
+        job = engine.submit(function, *args)
+        waiting = asyncio.wrap_future(job)
+        waiting.add_done_callback(_retrieve)
+        try:
+            return await asyncio.shield(waiting)
+        except asyncio.CancelledError:
+            if undo is not None:
+                job.add_done_callback(
+                    lambda done: done.exception() or engine.submit(undo, done.result())
+                )
+            raise
+        except RuntimeError as exc:
+            raise phone_error(exc) from exc
 
     # -- limits --
 

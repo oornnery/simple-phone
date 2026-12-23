@@ -10,6 +10,7 @@
 - Did: `capture_rtp`, `call.rtp`, `Call.Rtp` and `trace.save(rtp=)` (issue 28), as data and not a file: the application chooses where they go. Why: Sonare exports a call with its audio in one capture. The copies come from a media transport of ours, above SRTP because PJSUA creates that first.
 - Checked: `tshark` reads the SIP and both RTP streams of a local SRTP call from the saved file, none lost.
 - Did: `codec=` in `dial()`, `call()` and `dial_all()` (issue 31). Why: Sonare tries which codecs a route accepts, with calls at the same time on one account.
+- Did: `phone.recording()` and `Microphone.level()` (issue 27). Why: a screen that tests the microphone had to go through the private `_run()`. The card opens before the file, so a failure leaves an existing file alone; `test_phone_recording_the_microphone`.
 - Did: `limits=` in `phone.account()` (issue 26). Why: each trunk takes its own number of calls. A dial waits for its account first and only then takes a slot of the phone.
 - Did: a phone without `server` and `user` opens PJSIP alone (issue 25). Why: editing the account that happened to open first dropped the calls of every account. The shared settings stay with that phone, so they do not depend on which account is open.
 - Did: `Settings.publish` and `AsyncPhone.PublishFailed` (issue 23). Why: a server that keeps the presence never learned it. PJSUA gives no callback for a refusal, so it is read from its log, and it drops the setting on unregister, so `register()` puts it back.

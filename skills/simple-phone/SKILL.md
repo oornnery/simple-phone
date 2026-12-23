@@ -156,6 +156,8 @@ async with call.playing(
     seconds = prompt.position()  # no await; right to about 0.1 s; stands still on hold
 async with call.recording("part.wav", mix="both"):  # complete after the block
     ...
+async with phone.recording("mic.wav") as microphone:  # the microphone, without a call
+    level = await microphone.level()  # 0-100, for a meter
 async with await phone.account(user="1002") as far:  # closed after the block
     ...
 await call.record("in.wav")  # received audio; mix="both" or "stereo" adds what we send

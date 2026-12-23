@@ -6,6 +6,7 @@
 - `Call.DtmfEnded` tells when a received digit ends and its `duration_ms`; `Call.Dtmf` still comes when it starts. `report.raw["dtmf_sent"]` lists the digits sent, as `dtmf_received` does for the others.
 - `Settings.capture_rtp` keeps the RTP and RTCP packets of a call, with time, direction and both addresses: `call.rtp`, and `Call.Rtp` as they come. `call.trace.save("call.pcapng", rtp=call.rtp)` puts them in the same capture as the SIP. Off by default.
 - `phone.dial()`, `call()` and `dial_all()` take `codec=`, for that call only, in place of `Settings.codec`.
+- `async with phone.recording("mic.wav") as microphone` records the microphone without a call, and `await microphone.level()` feeds a meter. A sound card that does not open raises `DeviceError`.
 - `phone.account(..., limits=Limits(...))` gives an account slots and pacing of its own, inside the phone's. Its queue takes no slot from the other accounts.
 - `AsyncPhone()` without `server` and `user` opens PJSIP alone, with the settings every account shares. All its accounts come from `phone.account()`, so any of them closes and opens again while the calls of the others go on. Before, the first account could only close with the phone.
 - `Settings.publish` sends the presence of `set_presence()` to the server with PUBLISH (RFC 3903), for the servers that keep it themselves. `AsyncPhone.PublishFailed` says when the server refuses it. Off by default.

@@ -29,6 +29,7 @@ from .config import (
     SESSION_TIMER,
 )
 from .profiles import ENDPOINT_FIELDS
+from .recording import Recording
 from .sdp import codec_names
 from .sip import dialog_state, parse_trace
 
@@ -159,6 +160,7 @@ class Endpoint:
         self.audio = None
         self.lost_device = False  # fell back to the null device
         self.local_players = {}  # token: AudioMediaPlayer on the speaker
+        self.local_recordings = {}  # token: Recording of the microphone
         self._local_tokens = count(1)
         self.created = False
         self.publishing = {}  # account_id -> last code of its PUBLISH; 0: waiting
@@ -342,6 +344,8 @@ class Endpoint:
             self._end_calls()
             for token in list(self.local_players):
                 self.stop_local(token)
+            for token in list(self.local_recordings):
+                self.stop_local_recording(token)
             gc.collect()
             self._close_accounts()
             gc.collect()
@@ -397,7 +401,11 @@ class Endpoint:
     def setup_audio(self, opt=None):
         opt = opt or self.config
         live = [c.config for c in self.calls.values() if not c.ended_at]
-        mic = opt.media == "mic" or any(c.media == "mic" for c in live)
+        mic = (
+            opt.media == "mic"
+            or any(c.media == "mic" for c in live)
+            or bool(self.local_recordings)
+        )
         needs_card = (
             mic
             or opt.speaker
@@ -492,6 +500,37 @@ class Endpoint:
             player.stopTransmit(self.lib.audDevManager().getPlaybackDevMedia())
         destroy_native(player)
         self.setup_audio()  # back to the null device when nothing needs it
+
+    def record_local(self, path):
+        """The microphone the calls use, to a WAV. Returns a token."""
+        if self.lost_device:
+            raise RuntimeError("The sound card was lost: choose one with configure()")
+        token = next(self._local_tokens)
+        self.local_recordings[token] = None
+        try:
+            self.setup_audio()  # before the file: a failure leaves it alone
+            recording = self.local_recordings[token] = Recording(path, "received")
+            self.microphone().startTransmit(recording.received)
+        except Exception:
+            self.stop_local_recording(token)
+            raise
+        return token
+
+    def microphone(self):
+        return self.lib.audDevManager().getCaptureDevMedia()
+
+    def microphone_level(self):
+        """0 to 100, on the scale of Call.levels()."""
+        return int(self.microphone().getTxLevel())
+
+    def stop_local_recording(self, token):
+        recording = self.local_recordings.pop(token, None)
+        if recording is not None:
+            with contextlib.suppress(pj.Error):
+                self.microphone().stopTransmit(recording.received)
+            destroy_native(recording.received)
+            recording.close()
+        self.setup_audio()
 
     def configure(self, changes, account_id=None):
         if set(changes) - NEXT_CALL:

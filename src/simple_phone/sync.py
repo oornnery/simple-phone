@@ -9,7 +9,7 @@ from functools import partial
 
 from .call import Call
 from .events import PhoneEvents
-from .media import Playback
+from .media import Microphone, Playback
 from .phone import AsyncPhone
 
 
@@ -63,7 +63,7 @@ class Phone(PhoneEvents):
 
 
 class _SyncProxy:
-    """A Call, AsyncPhone or Playback seen through the sync portal."""
+    """A Call, AsyncPhone, Playback or Microphone seen through the sync portal."""
 
     def __init__(self, target, portal):
         self._target, self._portal = target, portal
@@ -128,7 +128,7 @@ def _sync_value(value, portal):
         return _sync_value(portal(value), portal)
     if inspect.isasyncgen(value):
         return _sync_iter(value, portal)
-    if isinstance(value, (Call, AsyncPhone, Playback)):
+    if isinstance(value, (Call, AsyncPhone, Playback, Microphone)):
         return _SyncProxy(value, portal)
     if hasattr(value, "__aenter__"):
         return _SyncContext(value, portal)

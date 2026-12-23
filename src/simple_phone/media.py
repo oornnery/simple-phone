@@ -76,6 +76,17 @@ class Stream:
             await asyncio.sleep(0.02)
 
 
+class Microphone:
+    """The microphone while phone.recording() records it."""
+
+    def __init__(self, level):
+        self._level = level
+
+    async def level(self) -> int:
+        """Audio level now, 0 to 100, as in call.levels()."""
+        return await self._level()
+
+
 class Playback:
     """A sound that is playing, from phone.playing() or call.playing()."""
 
