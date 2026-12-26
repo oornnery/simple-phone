@@ -1,10 +1,10 @@
 # simple-phone
 
+[![CI](https://github.com/oornnery/simple-phone/actions/workflows/ci.yml/badge.svg)](https://github.com/oornnery/simple-phone/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/oornnery/simple-phone)](https://github.com/oornnery/simple-phone/releases/latest)
 [![PyPI](https://img.shields.io/pypi/v/simple-phone)](https://pypi.org/project/simple-phone/)
 [![Python](https://img.shields.io/pypi/pyversions/simple-phone)](https://pypi.org/project/simple-phone/)
 [![Downloads](https://img.shields.io/pypi/dm/simple-phone)](https://pypistats.org/packages/simple-phone)
-[![CI](https://github.com/oornnery/simple-phone/actions/workflows/ci.yml/badge.svg)](https://github.com/oornnery/simple-phone/actions/workflows/ci.yml)
-[![Release](https://github.com/oornnery/simple-phone/actions/workflows/release.yml/badge.svg)](https://github.com/oornnery/simple-phone/actions/workflows/release.yml)
 [![License](https://img.shields.io/pypi/l/simple-phone)](https://github.com/oornnery/simple-phone/blob/main/LICENSE)
 
 *[English](README.md)*
@@ -13,7 +13,7 @@ Telefone SIP para testar chamadas, como comando e como biblioteca Python. O PJSI
 
 ## Instalar
 
-Linux x86_64, Windows x64 e macOS em Apple Silicon (arm64, macOS 11 ou mais novo), Python 3.11 a 3.15 (os extras `stt` e `tts` até a 3.14: o onnxruntime, de que os dois precisam, ainda não tem wheels para a 3.15; lá eles não instalam nada, e os motores dizem o motivo). No Linux, a única biblioteca do sistema de que ele precisa é a ALSA, que todo desktop Linux tem. A wheel de macOS é nova: o CI a monta e roda os testes nela, mas o microfone e o alto-falante ainda não foram testados num Mac de verdade. O SIP vai por UDP, TCP e TLS, com SRTP.
+Linux x86_64, Windows x64 e macOS em Apple Silicon (arm64, macOS 11 ou mais novo), Python 3.11 a 3.15 (os extras `stt` e `tts` até a 3.14: o onnxruntime, de que os dois precisam, ainda não tem wheels para a 3.15; lá eles não instalam nada, e os motores dizem o motivo). No Linux, a única biblioteca do sistema de que ele precisa é a ALSA, que todo desktop Linux tem. O SIP vai por UDP, TCP e TLS, com SRTP.
 
 ```bash
 pip install simple-phone                  # ou: uv add simple-phone
